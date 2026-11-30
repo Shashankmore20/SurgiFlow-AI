@@ -27,6 +27,17 @@ BASE_LAYOUT = {
 }
 
 
+def _from_latlon(points):
+    """(lat, lon) -> (x, y) in 0..1, keeping the map's real proportions."""
+    import math
+    lats, lons = [p[0] for p in points], [p[1] for p in points]
+    kx = math.cos(math.radians(sum(lats) / len(lats)))      # a degree of longitude is shorter
+    xs, ys = [lo * kx for lo in lons], lats
+    span = max(max(xs) - min(xs), max(ys) - min(ys)) or 1.0
+    return [(0.05 + 0.9 * (x - min(xs)) / span, 0.05 + 0.9 * (y - min(ys)) / span)
+            for x, y in zip(xs, ys)]
+
+
 def _layout(names, known):
     import math
     if all(n in known for n in names):
@@ -67,13 +78,20 @@ class ReplayViewer:
         self._render()
 
     # ---------------------------------------------------------------- static parts
+    def _short(self, h):
+        """Label for a hospital: the config's "short" name, else its first word."""
+        cfg_h = self.tl.cfg.get("hospitals", [])
+        if h.id < len(cfg_h) and cfg_h[h.id].get("short"):
+            return cfg_h[h.id]["short"]
+        return (h.name or f"H{h.id}").split()[0]
+
     def _draw_gantt(self):
         ax, tl = self.ax_g, self.tl
         self.row_of, labels, y = {}, [], 0
         for h in tl.hospitals:
             for room in h.rooms:
                 self.row_of[(h.id, room.id)] = y
-                labels.append(f"{(h.name or f'H{h.id}').split()[0]} OR{room.id + 1}")
+                labels.append(f"{self._short(h)} OR{room.id + 1}")
                 y += 1
             y += 0.6                                      # gap between hospitals
         n_rows = y
@@ -124,29 +142,62 @@ class ReplayViewer:
 
     def _draw_map(self):
         ax, tl = self.ax_m, self.tl
-        self.h_pos = _layout([h.name for h in tl.hospitals], BASE_LAYOUT["hospitals"])
-        self.z_pos = _layout(list(tl.zones), BASE_LAYOUT["zones"])
-        for zx, zy in self.z_pos:
-            for hx, hy in self.h_pos:
-                ax.plot([zx, hx], [zy, hy], color="#e5e5e5", lw=0.8, zorder=0)
+        cfg_h = tl.cfg.get("hospitals", [])
+        if all("lat" in h for h in cfg_h) and tl.cfg.get("zone_locations"):
+            pts = _from_latlon([(h["lat"], h["lon"]) for h in cfg_h] + tl.cfg["zone_locations"])
+            self.h_pos, self.z_pos = pts[:len(cfg_h)], pts[len(cfg_h):]
+        else:
+            self.h_pos = _layout([h.name for h in tl.hospitals], BASE_LAYOUT["hospitals"])
+            self.z_pos = _layout(list(tl.zones), BASE_LAYOUT["zones"])
+        if len(tl.zones) <= 6:                    # spider lines only on small maps
+            for zx, zy in self.z_pos:
+                for hx, hy in self.h_pos:
+                    ax.plot([zx, hx], [zy, hy], color="#e5e5e5", lw=0.8, zorder=0)
+        many = len(tl.zones) > 6
         for (x, y), name in zip(self.z_pos, tl.zones):
-            ax.scatter(x, y, marker="s", s=60, color="#bbb", zorder=1)
-            ax.text(x, y - 0.07, name, ha="center", fontsize=8, color="#777")
+            ax.scatter(x, y, marker="s", s=25 if many else 60, color="#bbb", zorder=1)
+            ax.text(x, y - (0.035 if many else 0.07), name.split("/")[0], ha="center",
+                    fontsize=6 if many else 8, color="#777")
+        many = len(tl.hospitals) > 4
+        char_w, line_h = (0.016, 0.045) if many else (0.02, 0.06)
+        placed = []                                   # label boxes, to avoid overlaps
+
+        def box(lx, ly, ha, text):
+            w = char_w * len(text)
+            x0 = {"center": lx - w / 2, "left": lx, "right": lx - w}[ha]
+            return (x0, ly - line_h / 2, x0 + w, ly + line_h / 2)
+
+        def clear(b):
+            return all(b[2] < p[0] or b[0] > p[2] or b[3] < p[1] or b[1] > p[3] for p in placed)
+
         for (x, y), h in zip(self.h_pos, tl.hospitals):
-            ax.scatter(x, y, marker="P", s=260, color="#2d6cdf", zorder=2)
+            ax.scatter(x, y, marker="P", s=120 if many else 260, color="#2d6cdf", zorder=2)
             caps = "/".join(c[0].upper() for c in h.capabilities)
-            ax.text(x, y + 0.07, f"{(h.name or f'H{h.id}').split()[0]} ({caps})",
-                    ha="center", fontsize=8, fontweight="bold")
-        self.amb = ax.scatter([], [], s=55, zorder=3, edgecolor="black", linewidth=0.5)
+            label = f"{self._short(h)} ({caps})"
+            options = [(0, 0.045, "center"), (0, -0.05, "center"), (0.03, 0, "left"),
+                       (-0.03, 0, "right"), (0.03, 0.05, "left"), (-0.03, -0.05, "right"),
+                       (0.03, -0.05, "left"), (-0.03, 0.05, "right")]
+            for dx, dy, ha in options:
+                dy *= 1 if many else 1.6                  # big markers need more room
+                b = box(x + dx, y + dy, ha, label)
+                if clear(b):
+                    break
+            placed.append(b)
+            ax.text(x + dx, y + dy, label, ha=ha, va="center", fontsize=6.5 if many else 8,
+                    fontweight="bold", zorder=4,
+                    bbox=dict(facecolor="white", alpha=0.75, lw=0, pad=0.4) if many else None)
+        self.amb = ax.scatter([], [], s=55, zorder=5, edgecolor="black", linewidth=0.5)
+        self.moves = ax.scatter([], [], s=60, marker="D", zorder=5, color="#8e44ad",
+                                edgecolor="black", linewidth=0.5)          # transfers
         ax.set_xlim(-0.02, 1.08)
         ax.set_ylim(-0.05, 1.02)
         ax.set_aspect("equal")
         ax.axis("off")
-        ax.set_title("Ambulances on the way", loc="left", fontsize=11)
+        ax.set_title("Ambulances (dots) and transfers (purple)", loc="left", fontsize=10)
 
     def _draw_status(self):
         ax, tl = self.ax_s, self.tl
-        names = [(h.name or f"H{h.id}").split()[0] for h in tl.hospitals]
+        names = [self._short(h) for h in tl.hospitals]
         n = len(names)
         ys = range(n)
         cap = max([h.n_rooms for h in tl.hospitals] + [h.recovery_beds for h in tl.hospitals] + [6])
@@ -166,7 +217,7 @@ class ReplayViewer:
         ax.set_title("Right now (lines = capacity)", loc="left", fontsize=11)
         for s in ("top", "right"):
             ax.spines[s].set_visible(False)
-        self.info = self.fig.text(0.68, 0.035, "", fontsize=10, family="monospace")
+        self.info = self.fig.text(0.98, 0.035, "", fontsize=9, family="monospace", ha="right")
         self.clock = self.fig.text(0.98, 0.93, "", fontsize=22, fontweight="bold", ha="right")
 
     def _draw_controls(self):
@@ -194,6 +245,10 @@ class ReplayViewer:
             pts.append((zx + (hx - zx) * frac, zy + (hy - zy) * frac))
             colors.append(URGENCY_COLOR.get(u, "#888"))
         self.amb.set_offsets(pts if pts else [[float("nan")] * 2])
+        mpts = [(self.h_pos[a][0] + (self.h_pos[b][0] - self.h_pos[a][0]) * f,
+                 self.h_pos[a][1] + (self.h_pos[b][1] - self.h_pos[a][1]) * f)
+                for a, b, f, _ in st.get("transfers", [])]
+        self.moves.set_offsets(mpts if mpts else [[float("nan")] * 2])
         if colors:
             self.amb.set_color(colors)
 
@@ -207,7 +262,8 @@ class ReplayViewer:
         end_note = f"   unserved at end: {tl.unserved}" if t >= tl.horizon else ""
         self.info.set_text(f"started {st['started']:3d}   waiting {sum(st['waiting']):2d}   "
                            f"in ambulance {len(st['ambulances']):2d}   "
-                           f"cancelled {st['cancelled']:2d}{end_note}")
+                           f"cancelled {st['cancelled']:2d}   transferred {st.get('transferred', 0):2d}"
+                           f"{end_note}")
         if not self._syncing:
             self._syncing = True
             self.slider.set_val(t)

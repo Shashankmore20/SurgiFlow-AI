@@ -1,6 +1,6 @@
 # Simulator event loop (src/surgiflow/sim/core.py)
 
-Blue boxes are the plug-in policies (D9). Everything else is fixed simulator logic.
+Blue boxes are the plug-in policies (D9); purple is the optional transfer policy (D21). Everything else is fixed simulator logic.
 
 ```mermaid
 flowchart TD
@@ -25,10 +25,14 @@ flowchart TD
   L --> N
   M --> N
   N{"For each hospital: a room free<br/>and someone waiting?"}
-  N -->|no| B
+  N -->|no| T{"Transfer policy set?<br/>(2.11, optional)"}
+  T -->|no| B
+  T -->|yes| U["For each hospital with patients waiting:<br/>transfer policy may move some;<br/>schedule ARRIVAL after transfer time"]
+  U --> B
   N -->|yes| P["Scheduling policy picks a surgery<br/>(or None: keep the room free)"]
   P --> Q["Start it: write a log row,<br/>schedule END at clock + actual duration"]
   Q --> N
   style F fill:#2d6cdf,color:#fff
   style P fill:#2d6cdf,color:#fff
+  style U fill:#8e44ad,color:#fff
 ```

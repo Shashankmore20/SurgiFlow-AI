@@ -35,6 +35,17 @@ Controls: space = play/pause, right/left = faster/slower, home = restart, drag t
 
 ![demo](docs/images/demo.png)
 
+## Boston network
+
+Real Boston hospitals and neighbourhoods, synthetic patients (details: `docs/boston_network.md`).
+
+```bash
+python scripts/build_boston_config.py                     # rebuild configs from data/boston/
+python scripts/evaluate.py --config configs/boston.json
+python scripts/demo.py --config configs/boston.json --seed 1 --method urgency+capacity
+python scripts/compare_configs.py configs/boston.json configs/boston_with_carney.json
+```
+
 ## Repository structure
 
 ```

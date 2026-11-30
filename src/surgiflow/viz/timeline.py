@@ -36,18 +36,31 @@ class Timeline:
                 row["bed"] = (r["room_release"], r["room_release"] + p.bed_stay)
             self.rows.append(row)
 
+        # inter-hospital transfers (2.11): [{surgery, from, to, time, arrive, waiting_since, ...}]
+        self.transfers = list(getattr(sim, "transfers", []))
+        first_move = {}
+        for tr in self.transfers:
+            first_move.setdefault(tr["surgery"], tr)
+
         # (hospital, from, to): time each patient spent in a hospital's queue
         self.queue_spans = [(r["hospital"], r["arrival"], r["start"]) for r in self.rows]
+        self.queue_spans += [(tr["from"], tr["waiting_since"], tr["time"]) for tr in self.transfers]
         for h in self.hospitals:
             self.queue_spans += [(h.id, s.arrival, self.horizon) for s in h.waiting]
 
         # ambulance trips: (zone, hospital, call_time, arrival, urgency)
-        self.trips = [(r["zone"], r["hospital"], r["call_time"], r["arrival"], r["urgency"])
-                      for r in self.rows if r["emergency"] and r["zone"] is not None]
+        # a transferred patient's ambulance went to the FIRST hospital, arriving when it
+        # started waiting there; the transfer trip is drawn separately
+        self.trips = []
+        for r in self.rows:
+            if r["emergency"] and r["zone"] is not None:
+                tr = first_move.get(r["surgery"])
+                dest, end = (tr["from"], tr["waiting_since"]) if tr else (r["hospital"], r["arrival"])
+                self.trips.append((r["zone"], dest, r["call_time"], end, r["urgency"]))
         cancelled = getattr(sim, "_cancelled", set())     # PR #57: cancelled in transit
         for _, _, kind, s in sim._events:
             if (kind == "ARRIVAL" and s.emergency and s.zone is not None
-                    and s.id not in cancelled):
+                    and s.id not in cancelled and s.transfers == 0):
                 eta = s.call_time + sim.network.travel_time(s.zone, s.hospital)
                 self.trips.append((s.zone, s.hospital, s.call_time, eta, s.urgency))
 
@@ -68,9 +81,13 @@ class Timeline:
                 beds[r["hospital"]] += 1
         ambulances = [(z, h, (t - c) / max(a - c, 1e-9), u)
                       for z, h, c, a, u in self.trips if c <= t < a]
+        moving = [(tr["from"], tr["to"], (t - tr["time"]) / max(tr["arrive"] - tr["time"], 1e-9),
+                   tr["urgency"]) for tr in self.transfers if tr["time"] <= t < tr["arrive"]]
         return {
             "waiting": waiting, "beds": beds, "busy": busy,
             "ambulances": ambulances,
+            "transfers": moving,
+            "transferred": sum(tr["time"] <= t for tr in self.transfers),
             "started": sum(r["start"] <= t for r in self.rows),
             "cancelled": sum(c["time"] <= t for c in self.cancellations),
         }

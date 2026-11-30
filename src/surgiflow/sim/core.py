@@ -138,13 +138,17 @@ def nearest_capable_policy(patient, network, clock):
 
 
 class Simulator:
-    def __init__(self, network, policy=fifo_policy, allocate=nearest_capable_policy):
+    def __init__(self, network, policy=fifo_policy, allocate=nearest_capable_policy,
+                 transfer=None, max_transfers=1):
         self.clock = 0
         self.network = network
         self.log = []
         self.cancellations = []
+        self.transfers = []      # one record per inter-hospital transfer (2.11)
         self.policy = policy
         self.allocate = allocate
+        self.transfer = transfer            # None = never transfer (the default)
+        self.max_transfers = max_transfers  # per patient, so nobody ping-pongs
         self._events = []
         self._tie = itertools.count()
         self._rows = {}          # surgery id -> its log row
@@ -235,6 +239,7 @@ class Simulator:
                 # else: already started (too late) or already cancelled: do nothing
 
             self._dispatch()
+            self._consider_transfers()
 
     ## patients who never got surgery: still in a queue, or still on their way
     ## (a CALL/ARRIVAL event that hadn't happened yet when run() stopped).
@@ -253,6 +258,39 @@ class Simulator:
         s.hospital = h
         self.network.hospitals[h].inbound.append(s)
         self.schedule(self.clock + self.network.travel_time(s.zone, h), "ARRIVAL", s)
+
+    ## Transfer policy (2.11, D21): transfer(hospital, network, clock) -> [(surgery, to_id), ...]
+    ## Asked after every event, once free rooms are filled, for each hospital that
+    ## still has patients waiting. A transferred patient leaves the queue, travels
+    ## for transfer_time, and joins the destination's queue (inbound meanwhile).
+    def _consider_transfers(self):
+        if self.transfer is None:
+            return
+        for h in self.network.hospitals:
+            if h.waiting:
+                for s, to in self.transfer(h, self.network, self.clock) or []:
+                    self._transfer(h, s, to)
+
+    def _transfer(self, h, s, to):
+        dest = self.network.hospitals[to]
+        if s not in h.waiting:
+            raise ValueError(f"{s.id} is not waiting at hospital {h.id}, so it can't be transferred")
+        if to == h.id:
+            raise ValueError(f"{s.id}: transfer to the same hospital")
+        if s.procedure not in dest.capabilities:
+            raise ValueError(f"{s.id} ({s.procedure}) can't be transferred to hospital {to}, "
+                             "which can't do that procedure")
+        if s.transfers >= self.max_transfers:
+            raise ValueError(f"{s.id} has already been transferred {s.transfers} time(s)")
+        h.waiting.remove(s)
+        s.transfers += 1
+        s.hospital = to
+        dest.inbound.append(s)
+        arrive = self.clock + self.network.transfer_time(h.id, to)
+        self.transfers.append({"surgery": s.id, "from": h.id, "to": to, "time": self.clock,
+                               "arrive": arrive, "waiting_since": s.arrival,
+                               "urgency": s.urgency, "emergency": s.emergency})
+        self.schedule(arrive, "ARRIVAL", s)
 
     ## runs after every event and fills any free room from the waiting list
     def _dispatch(self):
