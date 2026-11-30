@@ -57,6 +57,7 @@ def objective_components(records, config, unserved=()):
     # delay until the end of the horizon; electives count as disrupted until then.
     # Both also get a flat per-patient penalty, so "just don't operate" never pays.
     for s in unserved:
+        transfers += s.transfers
         if s.emergency:
             call = s.call_time if s.call_time is not None else s.arrival
             waited = horizon - call

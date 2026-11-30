@@ -57,7 +57,15 @@ class AllocationPolicy(Protocol):
     def __call__(self, patient: Surgery, network: Network, clock: float) -> int: ...
 
 
-# Transfer hook (2.11) will be added here once transfers are designed.
+class TransferPolicy(Protocol):
+    """2.11: called after every event for each hospital with patients waiting.
+
+    Return a list of (surgery, destination hospital id) for patients in
+    hospital.waiting to move, or [] to move nobody. Destinations must be able to
+    do the procedure; each patient can be moved at most max_transfers times.
+    Example: transfer_if_faster (agents/baselines.py).
+    """
+    def __call__(self, hospital: Hospital, network: Network, clock: float) -> list: ...
 
 # Fields in every simulator log record. The objective (1.6) relies on these.
 LOG_FIELDS = (

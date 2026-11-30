@@ -1,0 +1,9 @@
+key,name,short,address,lat,lon,trauma_level,beds,capabilities,status,source
+mgh,Massachusetts General Hospital,MGH,55 Fruit St,42.3631,-71.0686,I,907,trauma|cardiac|general,open,"MA DPH trauma destinations; beds: simplemaps MA trauma list"
+bwh,Brigham and Women's Hospital,Brigham,75 Francis St,42.3358,-71.1067,I,663,trauma|cardiac|general,open,"MA DPH trauma destinations; beds: simplemaps MA trauma list"
+bidmc,Beth Israel Deaconess Medical Center,BIDMC,330 Brookline Ave,42.3391,-71.1060,I,597,trauma|cardiac|general,open,"MA DPH trauma destinations; beds: simplemaps MA trauma list"
+bmc,Boston Medical Center,BMC,751 Albany St,42.3350,-71.0726,I,441,trauma|cardiac|general,open,"MA DPH trauma destinations; beds: simplemaps MA trauma list"
+tufts,Tufts Medical Center,Tufts,800 Washington St,42.3496,-71.0631,I,415,trauma|cardiac|general,open,"MA DPH trauma destinations; beds: simplemaps MA trauma list"
+stelizabeths,St. Elizabeth's Medical Center,St. Elizabeth's,736 Cambridge St Brighton,42.3500,-71.1480,none,,general,open,"mass.gov Steward transition (now part of BMC); cardiac program not verified, modeled general-only"
+faulkner,Brigham and Women's Faulkner Hospital,Faulkner,1153 Centre St Jamaica Plain,42.3010,-71.1280,none,171,general,open,"MGB site: 171-bed community teaching hospital with ED; sends advanced trauma and cardiac cath to BWH"
+carney,Carney Hospital,Carney,2100 Dorchester Ave,42.2785,-71.0660,none,,general,closed 2024-08-31,"mass.gov: closed Aug 31 2024; scenario only (boston_with_carney.json)"

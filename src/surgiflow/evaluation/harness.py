@@ -17,7 +17,7 @@ from pathlib import Path
 
 from surgiflow.evaluation.days import load_day
 from surgiflow.evaluation.objective import objective
-from surgiflow.sim.core import Network, Simulator
+from surgiflow.sim.core import Network
 
 COMPONENTS = ("wait", "delay", "overtime", "disruption", "imbalance", "transfers", "unserved")
 
@@ -30,7 +30,7 @@ def run_day(method, config_path, seed):
     """One method on one day: fresh Network, fresh patients, fresh Setup."""
     cfg = load_config(config_path)
     setup = method.build(cfg)
-    sim = Simulator(Network.from_config(config_path), policy=setup.policy, allocate=setup.allocate)
+    sim = setup.simulator(Network.from_config(config_path))
     load_day(sim, cfg, seed)
     if setup.before_run is not None:
         setup.before_run(sim, cfg, seed)
