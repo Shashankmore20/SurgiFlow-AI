@@ -88,9 +88,10 @@ class TabularAgent:
         return {"name": self.name, "gamma": self.gamma, "alpha": self.alpha, "margin": self.margin,
                 "table": [[list(s), a, self.Q[(s, a)], n] for (s, a), n in self.visits.items()]}
 
-    def save(self, path) -> None:
+    def save(self, path, **meta) -> None:
+        """Write the table and settings as JSON; `meta` adds notes (view, config, days...)."""
         with open(path, "w") as f:
-            json.dump(self.to_dict(), f)
+            json.dump({**self.to_dict(), "meta": meta}, f)
 
     @classmethod
     def load(cls, path, epsilon: float = 0.0):
