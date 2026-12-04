@@ -3,11 +3,14 @@ from pathlib import Path
 
 from surgiflow.evaluation.days import load_day
 from surgiflow.evaluation.harness import compare, evaluate, run_day, summarize
-from surgiflow.evaluation.methods import METHODS, Method, Setup
+from surgiflow.evaluation.harness import load_config
+from surgiflow.evaluation.methods import METHODS, Method, Setup, available
 from surgiflow.sim.core import Network, Simulator, nearest_capable_policy
 
 BASE = Path(__file__).resolve().parent.parent / "configs" / "base.json"
 FIFO, URGENCY = METHODS["fifo+nearest"], METHODS["urgency+nearest"]
+# methods that can run here (learned ones need a trained model in models/)
+RUNNABLE = [m for m in METHODS.values() if available(m, load_config(BASE))]
 COMPONENTS = ("wait", "delay", "overtime", "disruption", "imbalance", "transfers", "unserved")
 
 
@@ -28,14 +31,14 @@ def test_results_do_not_depend_on_what_ran_before():
 
 def test_every_method_faces_the_same_patients():
     # operated + unserved + cancelled is fixed by the day, not by the method
-    rows = evaluate(list(METHODS.values()), [0, 1, 2], BASE)
+    rows = evaluate(RUNNABLE, [0, 1, 2], BASE)
     for seed in (0, 1, 2):
         counts = {r["patients"] + r["cancelled"] for r in rows if r["seed"] == seed}
         assert len(counts) == 1
 
 
 def test_parallel_matches_serial():
-    m = list(METHODS.values())
+    m = RUNNABLE
     assert evaluate(m, [0, 1], BASE, workers=1) == evaluate(m, [0, 1], BASE, workers=2)
 
 

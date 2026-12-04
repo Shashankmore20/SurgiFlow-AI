@@ -18,6 +18,7 @@ it to other processes.
 from __future__ import annotations
 from functools import partial
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Callable, Optional
 
 from surgiflow.agents.baselines import capacity_aware_policy, urgency_first_policy
@@ -25,6 +26,8 @@ from surgiflow.sim.core import Simulator, fifo_policy, nearest_capable_policy
 
 from surgiflow.agents.sa import sa_before_run
 from surgiflow.agents.transfers import transfer_if_faster
+from surgiflow.agents.rl.linear_q import LinearQAllocator
+from surgiflow.agents.rollout import RolloutAllocator
 
 
 @dataclass
@@ -35,9 +38,15 @@ class Setup:
     transfer: Optional[Callable] = None      # 2.11: None = never transfer
 
     def simulator(self, network):
-        """The one place a Simulator is built from a Setup (harness, demo, scripts)."""
-        return Simulator(network, policy=self.policy, allocate=self.allocate,
-                         transfer=self.transfer)
+        """The one place a Simulator is built from a Setup (harness, demo, scripts).
+        Policies that need to see the whole simulation (e.g. the lookahead)
+        get it through attach(sim)."""
+        sim = Simulator(network, policy=self.policy, allocate=self.allocate,
+                        transfer=self.transfer)
+        for p in (self.policy, self.allocate, self.transfer):
+            if hasattr(p, "attach"):
+                p.attach(sim)
+        return sim
 
 
 @dataclass(frozen=True)
@@ -84,6 +93,46 @@ def build_urgency_nearest_transfer(cfg):
     return Setup(urgency_first_policy, nearest_capable_policy, transfer=transfer_if_faster)
 
 
+# ---- 4.x learned allocation, linear (D23) -------------------------------------------
+MODELS = Path(__file__).resolve().parents[3] / "models"
+
+
+def rl_model_path(cfg, algo):
+    return MODELS / f"alloc_linear_{algo}_{cfg.get('_name', 'base')}.json"
+
+
+def _build_rl(cfg, algo):
+    path = rl_model_path(cfg, algo)
+    if not path.exists():
+        raise FileNotFoundError(f"no trained model {path.name}; run: python scripts/train_rl.py "
+                                f"--config configs/{cfg.get('_name', 'base')}.json --algo {algo}")
+    alloc = LinearQAllocator(cfg, weights=LinearQAllocator.load_weights(path), algo=algo)
+    return Setup(urgency_first_policy, alloc, transfer=transfer_if_faster)
+
+
+def build_rl_q(cfg):
+    return _build_rl(cfg, "q")
+
+
+def build_rl_sarsa(cfg):
+    return _build_rl(cfg, "sarsa")
+
+
+# ---- 3.7 lookahead allocation (D24) ----------------------------------------
+def build_rollout(cfg):
+    # 12 sampled futures: 4 was too noisy to beat capacity-aware reliably (D24)
+    return Setup(urgency_first_policy, RolloutAllocator(cfg, futures=12), transfer=transfer_if_faster)
+
+
+def available(method, cfg):
+    """False if the method can't be built for this config (e.g. no trained model)."""
+    try:
+        method.build(cfg)
+        return True
+    except FileNotFoundError:
+        return False
+
+
 METHODS = {m.name: m for m in [
     Method("fifo+nearest", build_fifo_nearest),
     Method("urgency+nearest", build_urgency_nearest),
@@ -92,4 +141,7 @@ METHODS = {m.name: m for m in [
     Method("sa+urgency+capacity", build_sa_urgency_capacity),
     Method("urgency+nearest+transfer", build_urgency_nearest_transfer),
     Method("urgency+capacity+transfer", build_urgency_capacity_transfer),
+    Method("lookahead+urgency+transfer", build_rollout),
+    Method("rl-q+urgency+transfer", build_rl_q),
+    Method("rl-sarsa+urgency+transfer", build_rl_sarsa),
 ]}

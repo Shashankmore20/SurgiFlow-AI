@@ -196,6 +196,17 @@ Configs that have produced results are never edited; add a new config instead.
 **Carney (100 days):** closing it adds about 3.5 min from call to surgery for South Dorchester and 4.1 min for Mattapan; the network-wide cost barely changes. Carney is modeled as general-only, so trauma and cardiac patients went downtown either way.
 **Revisit:** measured travel times; EMS incidents by neighbourhood for zone weights; a sourced emergency-surgery rate; peak/off-peak travel tables.
 
+## D21 — Inter-hospital transfers (2.11)
+**Decision:** Transfers are a third, optional policy: `transfer(hospital, network, clock) -> [(surgery, destination id), ...]`, set with `Setup(transfer=...)` and asked after every event (once free rooms are filled) for each hospital with patients waiting. A moved patient leaves the queue, is `inbound` at the destination for `transfer_time_min`, then joins its queue. The simulator enforces D7's rules (only waiting patients, only to a capable hospital, never to itself) plus at most `max_transfers=1` per patient, so nobody ping-pongs. Every move is recorded in `sim.transfers`. Default is no transfer policy, so every existing method and result is unchanged.
+**Baseline `transfer_if_faster` (agents/transfers.py):** for each waiting emergency, estimate when it would start here vs at each capable hospital (transfer time + that queue, planned durations only), and move it if somewhere is at least 30 minutes sooner. It counts patients it is already sending to a destination, so it doesn't overfill one hospital. Electives are never moved.
+**Objective:** wait still counts from the original call (so transfer time is included), plus 15 per transfer; transfers of patients never operated on now count too.
+**Why a separate policy and not part of allocation:** allocation decides once, at the call; transfers repair that decision when the queue changes afterwards (overruns, a burst of critical cases).
+**Results (50 days):**
+- With capacity-aware allocation, transfers are rarely needed: 0 per day on base, 0.36 on Boston (2436 -> 2407, better on 12/50 days, worse on 2).
+- With naive nearest-hospital allocation, transfers repair most of the damage on Boston: 3.2 per day, 2969 -> 2601 (better on 45/50 days), recovering about two thirds of the gap to capacity-aware allocation (2436).
+**Known limits:** transfers are not modeled inside SA's practice days (plan_cost), and nothing ever moves electives or post-surgery patients (ICU overflow transfers stay out of scope).
+**Revisit:** margin and urgency rules; transfers as an RL action (part 4).
+
 ## D22 — RL allocation as an MDP (tasks 4.1, 4.2)
 
 **Decision:** `agents/rl_env.py`. The agent decides allocation only: at each emergency call, which hospital the patient goes to. Scheduling stays urgency-first and transfers stay off, so any change in cost comes from allocation.
@@ -214,3 +225,27 @@ Configs that have produced results are never edited; add a new config instead.
 **Design experiments (60 validation days, 3 training runs each, 3,000 days, own reward):** Agent A: 3/4/5/7 candidates closed 59/66/51/42% of the gap between nearest and capacity-aware; 4 load levels instead of 3 did not help; 6,000 training days did not beat 3,000. Agent B: 3/4/5/7 candidates gave +20/+6/+32/+68 vs the heuristic with margin 10 (+67/+35 for 3/4 without margin). Too many states are visited too rarely to learn. An oracle that knows the future would beat the heuristic by 13.7%, but measured from observable information no deviation from it helps reliably, so Agent B can match the heuristic but not beat it.
 **Limits:** Actions are ranks, not hospitals, so the agent cannot learn facts about a particular hospital. Electives' disruption and overtime are not in the reward; the harness still scores the full objective. Transfers are off.
 **Revisit:** Time of day as a feature; training with transfers on; function approximation (not tabular) with richer observations.
+
+## D23 — Learned allocation with function approximation (complements D22)
+**Relation to D22:** Emmanuel's D22 solves the same decision with tabular Q-learning/SARSA over ranked candidates (transfers off, emergency-only reward) and lists function approximation as its Revisit item. This entry is that item: linear features, the full objective as reward, transfers on. Both reach the same conclusion from different directions.
+**Decision:** RL makes the allocation decision (which hospital, at each emergency call); scheduling stays urgency-first and transfers stay `transfer_if_faster`. Layered rather than one joint agent: a tabular joint agent is infeasible, and the shared reward lets the allocation agent learn downstream effects (later transfers, queues).
+**Method:** linear approximate Q-learning and SARSA, from scratch (`agents/rl/`). Q(s,a) = w . phi(s,a) with 15 features (`features.py`): the capacity-aware estimate, an urgency-aware estimate (urgency-first lets critical patients jump the queue, which the capacity-aware estimate ignores), travel, queue and free rooms, bed pressure, trauma centre used for a non-trauma case, risk of passing the safe-wait limit, plus situation features (time left, network load, urgency).
+**Warm start:** initial weights reproduce the capacity-aware rule exactly (tested), so learning starts from the best baseline. The first 50 episodes learn only the situation weights.
+**Reward:** semi-Markov. Between two calls, minus the cost that built up in between (`accrued.py`); one undiscounted episode per day. The rewards over a day add up to minus the day's objective (tested; only the day-level imbalance term is left out).
+**Seeds:** training 100000+, tuning (choose best weights) 5000-5099, test 0-49/0-199 (harness only).
+**Grounding:** follows ambulance ADP practice (linear value functions over basis functions, Maxwell, Henderson and Topaloglu); warm start addresses the slow/unstable learning reported there.
+**First result (base, 200 test days):** no improvement. Every alpha in {0.002, 0.01, 0.05}, Q-learning and SARSA, looked 1-2% better on tuning days but was 10-18 cost units worse on test days (worse on more days than better). The gains were noise picked by the selection step, and TD updates drift away from the warm start. This matches the literature: Maxwell et al. found standard value-function fitting may not find good policies and tuned weights by direct search instead.
+**Next:** Boston (7 hospitals, more room for allocation to matter); measure allocation headroom with a rollout allocator (3.7); direct search over the same weights.
+**Boston (100 test days):** rl-q 2305.5 vs urgency+capacity+transfer 2285.2; better on 44/100 days, worse on 56. The learning curve dipped and returned to the warm start; per-call rewards are dominated by noise from the rest of the day.
+**Multiple runs (Boston, 100 test days):** 8 trainings (Q-learning and SARSA, 3 independent runs each plus a slow variant). 3 runs never improved on the starting weights on tuning days; the other 5 went 43-47 wins out of 100 against capacity-aware, averaging +6.5. Learning from whole-day rewards finds no reliable gain.
+
+## D24 — Lookahead (rollout) allocation (3.7)
+**Decision:** `agents/rollout.py`. At each call, for the 3 most promising hospitals (by the capacity-aware estimate), copy the simulation as it is, send the patient there, and play the rest of the day with the base rules (capacity-aware for later calls, urgency-first, transfer_if_faster). Repeat on 12 sampled futures and pick the lowest average cost. All candidates face the same sampled futures (common random numbers). Registered as `lookahead+urgency+transfer`.
+**No peeking (tested):** inside each copy, real future calls and cancellations are removed and fresh calls are sampled from the config; every unfinished surgery gets a fresh duration sampled around its planned length (in-progress ones: longer than already elapsed). A test gives two days with the same visible situation but different hidden futures and checks the decision is identical. Another checks the real simulation is untouched.
+**Why:** measures how much room is left above capacity-aware allocation, and is itself a search-based method (rollout = one step of policy improvement over a base rule).
+**Results:**
+- base, 100 test days, 4 futures: 973.3 vs 971.1 (36 better / 39 worse / 25 tied). No room on the 3-hospital network.
+- Boston, 100 test days, 4 futures: 2254.2 vs 2285.2 (52/48), not significant.
+- Boston, 60 test days, paired: 4 futures -2.4 (95% CI -62.9 to +58.2); **12 futures -66.2 (95% CI -125.3 to -7.1)**, about 3% better. Fewer critical delays, slightly more disruption and transfers.
+**Conclusion:** allocation above capacity-aware has little room: about 3% on Boston, none on base. A lookahead with enough futures finds it; learning from day-level rewards (D22, D23) could not. Cost: roughly 6 s per Boston day here with 12 futures.
+**Next:** distil the lookahead into the linear allocator (imitation), so the gain is available at the cost of one feature evaluation; RL proper moves to a decision with more room (replanning, D-next).

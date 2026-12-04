@@ -1,0 +1,40 @@
+{
+  "algo": "q",
+  "features": [
+    "est_wait_weighted",
+    "urgent_wait_weighted",
+    "travel",
+    "queue_per_room",
+    "free_room_share",
+    "bed_pressure",
+    "trauma_for_nontrauma",
+    "late_risk",
+    "is_trauma_centre",
+    "community",
+    "bias",
+    "time_left",
+    "network_queue",
+    "urgency_critical",
+    "urgency_urgent"
+  ],
+  "weights": [
+    -156.27233175268873,
+    -107.76899279851345,
+    -142.7909220491792,
+    -86.85966410208171,
+    3.956354888244235,
+    -33.99371598521051,
+    -26.728501561314463,
+    0.6536035432413173,
+    -415.7490989848005,
+    -349.1647633788111,
+    -800.3719308908678,
+    -760.2817840411083,
+    -233.79153362260254,
+    30.160890187823636,
+    -37.3052094239465
+  ],
+  "config": "boston",
+  "episodes": 1500,
+  "tuning_cost": 2261.4813121875404
+}
