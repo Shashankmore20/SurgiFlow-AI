@@ -1,8 +1,9 @@
 """Tests for the RL allocation environment in surgiflow.agents.rl_env (tasks 4.1, 4.2).
 
 What must hold:
-  - candidate 0 is exactly the capacity-aware choice, so a "always action 0"
-    agent reproduces urgency+capacity day for day
+  - candidate 0 is exactly the matching baseline's choice (capacity-aware for the
+    "ranked" view, nearest for the "nearest" view), so an "always action 0" agent
+    reproduces that baseline day for day
   - states are small tuples of integers with the documented buckets
   - rewards add up to the objective's emergency wait + delay cost, for both
     reward kinds ("own" and "system")
@@ -16,11 +17,12 @@ from pathlib import Path
 import pytest
 
 from surgiflow.agents.baselines import capacity_aware_policy, urgency_first_policy
-from surgiflow.agents.rl_env import (GAP_EDGES, NO_CANDIDATE, WAIT_EDGES, Candidate,
-                                     GreedyAgent, RLAllocator, bucket, candidates,
-                                     emergency_cost, encode_state, rewards, transitions)
+from surgiflow.agents.rl_env import (BUSY, FREE, GAP_EDGES, NO_CANDIDATE, QUEUE, WAIT_EDGES,
+                                     Candidate, GreedyAgent, RLAllocator, bucket, candidates,
+                                     emergency_cost, encode_state, load_level, rewards,
+                                     transitions)
 from surgiflow.evaluation.objective import objective
-from surgiflow.sim.core import Hospital, Network, Simulator, Surgery
+from surgiflow.sim.core import Hospital, Network, Simulator, Surgery, nearest_capable_policy
 from surgiflow.sim.generator import generate, load_instance
 
 ROOT = Path(__file__).parent.parent
@@ -48,8 +50,8 @@ def call(urgency=2, procedure="general", zone=0):
                    procedure=procedure, zone=zone)
 
 
-def cand(wait, hospital=0, free=0):
-    return Candidate(hospital, wait, 0, free)
+def cand(wait=0, hospital=0, load=FREE):
+    return Candidate(hospital, wait, 0, load)
 
 
 class FixedAgent:
@@ -69,66 +71,91 @@ def test_bucket_edges():
     assert [bucket(x, GAP_EDGES) for x in (0, 5, 6, 15, 16)] == [0, 0, 1, 1, 2]
 
 
-def test_state_example_from_the_walkthrough():
-    """Urgent call, estimates 14 / 16 / 29 min: best <=20 (0), gap 2 (0),
-    gap 15 (1) -> (2, 0, 0, 1)."""
-    s = encode_state(call(urgency=2), [cand(14), cand(16), cand(29)])
-    assert s == (2, 0, 0, 1)
+def test_ranked_state_example():
+    """Urgent call, estimates 14 / 16 / 29 / 40 min: best <=20 (0), gaps
+    2 (0), 15 (1), 26 (2) -> (2, 0, 0, 1, 2)."""
+    cands = [cand(14), cand(16), cand(29), cand(40)]
+    assert encode_state(call(urgency=2), cands, "ranked") == (2, 0, 0, 1, 2)
 
 
-def test_state_with_fewer_than_three_hospitals():
-    """Missing candidates get their own gap value, so they never look like a near tie."""
-    assert encode_state(call(), [cand(10)]) == (2, 0, NO_CANDIDATE, NO_CANDIDATE)
-    assert encode_state(call(), [cand(10), cand(30)]) == (2, 0, 2, NO_CANDIDATE)
+def test_nearest_state_example():
+    """Critical call; the 4 nearest have a free room, busy, a queue, a free room."""
+    cands = [cand(load=FREE), cand(load=BUSY), cand(load=QUEUE), cand(load=FREE)]
+    assert encode_state(call(urgency=1), cands, "nearest") == (1, FREE, BUSY, QUEUE, FREE)
 
 
-def test_scarcity_feature_caps_at_two():
-    """With features='scarcity' the state ends with free rooms at the best: 0 / 1 / 2+."""
-    for free, expected in [(0, 0), (1, 1), (2, 2), (5, 2)]:
-        assert encode_state(call(), [cand(10, free=free)], "scarcity")[-1] == expected
+def test_missing_candidates_get_their_own_value():
+    """Fewer than 4 capable hospitals: the empty slots never look like a real option."""
+    assert encode_state(call(), [cand(10)], "ranked") == (2, 0, NO_CANDIDATE, NO_CANDIDATE, NO_CANDIDATE)
+    assert encode_state(call(), [cand(load=BUSY), cand(load=FREE)], "nearest") == \
+        (2, BUSY, FREE, NO_CANDIDATE, NO_CANDIDATE)
 
 
-def test_unknown_feature_set_raises():
+def test_load_level():
+    """FREE only if an idle room is left after everyone waiting or inbound takes one."""
+    h = Hospital(0, 2, capabilities=["general"])
+    assert load_level(h) == FREE                               # 2 idle rooms
+    h.inbound = [Surgery("A", 60)]
+    assert load_level(h) == FREE                               # 2 idle, 1 coming
+    h.inbound.append(Surgery("B", 60))
+    assert load_level(h) == QUEUE                              # both idle rooms claimed
+    h.inbound = []
+    for r in h.rooms:
+        r.current = Surgery("X", 60)
+    assert load_level(h) == BUSY                               # all busy, nobody queued
+    h.waiting = [Surgery("C", 60)]
+    assert load_level(h) == QUEUE
+
+
+def test_unknown_view_raises():
     with pytest.raises(ValueError):
         encode_state(call(), [cand(10)], "everything")
+    with pytest.raises(ValueError):
+        RLAllocator(GreedyAgent(), view="everything")
 
 
 def test_boston_states_stay_in_the_small_table():
-    """Over real Boston days every state is in the 3 x 3 x 3 x 3 = 81 table
-    (urgency 1-3, every hospital list has at least 3 candidates)."""
-    alloc = RLAllocator(GreedyAgent())
-    for seed in range(3):
-        play_day(BOSTON, seed, alloc)
-    seen = {st.state for st in alloc.steps}
-    assert all(s[0] in (1, 2, 3) and all(0 <= x <= 2 for x in s[1:]) for s in seen)
-    assert len(seen) <= 81
+    """Boston: every call has at least 4 capable hospitals, so states never need
+    NO_CANDIDATE and stay within 3 x 3 x 3^3 = 243 (ranked) and 3 x 3^4 = 243 (nearest)."""
+    for view in ("ranked", "nearest"):
+        alloc = RLAllocator(GreedyAgent(), view)
+        for seed in range(3):
+            play_day(BOSTON, seed, alloc)
+        seen = {st.state for st in alloc.steps}
+        assert all(s[0] in (1, 2, 3) and all(0 <= x <= 2 for x in s[1:]) for s in seen)
+        assert len(seen) <= 243
 
 
 # ---------- actions ----------
 
-def test_candidate_zero_is_the_capacity_aware_choice():
-    """Ranking must match capacity_aware_policy exactly, on every Boston call."""
+def test_candidate_zero_is_the_matching_baseline():
+    """Ranked candidate 0 = capacity-aware choice; nearest candidate 0 = nearest
+    choice, on every Boston call."""
     def check(patient, network, clock):
-        best = candidates(patient, network, clock)[0].hospital
-        assert best == capacity_aware_policy(patient, network, clock)
-        return best
+        ranked = candidates(patient, network, clock, "ranked")[0].hospital
+        nearest = candidates(patient, network, clock, "nearest")[0].hospital
+        assert ranked == capacity_aware_policy(patient, network, clock)
+        assert nearest == nearest_capable_policy(patient, network, clock)
+        return ranked
     play_day(BOSTON, 0, check)
 
 
-def test_greedy_agent_reproduces_urgency_capacity_day():
-    """Always action 0 must give the identical day to urgency+capacity
-    (the baseline the agent starts from and has to beat)."""
+def test_greedy_agent_reproduces_its_baseline_day():
+    """Always action 0 gives the identical day to the view's baseline: the
+    starting line each agent is compared with."""
     for path in (BOSTON, BASE):
-        ref, _ = play_day(path, 1, capacity_aware_policy)
-        rl, _ = play_day(path, 1, RLAllocator(GreedyAgent()))
-        assert rl.log == ref.log
+        for view, baseline in (("ranked", capacity_aware_policy), ("nearest", nearest_capable_policy)):
+            ref, _ = play_day(path, 1, baseline)
+            rl, _ = play_day(path, 1, RLAllocator(GreedyAgent(), view))
+            assert rl.log == ref.log
 
 
 def test_other_actions_send_patients_elsewhere():
     """Action 1 really picks the second candidate, so the day changes."""
-    greedy, _ = play_day(BOSTON, 1, RLAllocator(GreedyAgent()))
-    second, _ = play_day(BOSTON, 1, RLAllocator(FixedAgent(1)))
-    assert greedy.log != second.log
+    for view in ("ranked", "nearest"):
+        greedy, _ = play_day(BOSTON, 1, RLAllocator(GreedyAgent(), view))
+        second, _ = play_day(BOSTON, 1, RLAllocator(FixedAgent(1), view))
+        assert greedy.log != second.log
 
 
 def test_illegal_action_raises():
@@ -145,7 +172,8 @@ def test_environment_does_not_modify_the_network():
     net.hospitals[0].rooms[0].current = Surgery("busy", duration=120)
     net.hospitals[0].rooms[0].current.start_time = 0
     before = copy.deepcopy(net.hospitals)
-    encode_state(call(), candidates(call(), net, 30), "scarcity")
+    for view in ("ranked", "nearest"):
+        encode_state(call(), candidates(call(), net, 30, view), view)
     assert net.hospitals == before
 
 
@@ -154,8 +182,8 @@ def test_environment_does_not_modify_the_network():
 def test_both_reward_kinds_add_up_to_the_objective_emergency_cost():
     """Summed over a day, 'own' and 'system' rewards are both minus the
     objective's emergency cost (wait weight x wait + delay weight x delay)."""
-    for path, seed in [(BOSTON, 0), (BOSTON, 3), (BASE, 1)]:
-        alloc = RLAllocator(FixedAgent(1))         # not greedy, so queues form
+    for path, seed, view in [(BOSTON, 0, "ranked"), (BOSTON, 3, "nearest"), (BASE, 1, "ranked")]:
+        alloc = RLAllocator(FixedAgent(1), view)   # not greedy, so queues form
         sim, cfg = play_day(path, seed, alloc)
         _, parts = objective(sim.log, cfg, sim.unserved())
         w = cfg["objective"]["weights"]

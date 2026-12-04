@@ -6,11 +6,15 @@ in cost comes from allocation alone.
 
   episode  one simulated day
   step     one emergency call
-  actions  0, 1, 2 = the 1st, 2nd, 3rd capable hospital, ranked by the
-           estimated call-to-surgery time of the capacity-aware baseline
-           (D15). Action 0 is exactly capacity_aware_policy.
-  state    (urgency, best-wait bucket, gap-to-2nd bucket, gap-to-3rd bucket)
-           and, with features="scarcity", + free rooms at the best candidate
+  view     what the agent sees and chooses from (4 candidates either way):
+             "ranked"   (Agent B) the 4 capable hospitals with the lowest
+                        capacity-aware estimate of call-to-surgery time (D15).
+                        State: (urgency, best-estimate bucket, gap to the 2nd,
+                        3rd and 4th). Action 0 = capacity_aware_policy.
+             "nearest"  (Agent A) the 4 nearest capable hospitals, no estimate.
+                        State: (urgency, load of each: free room / all rooms
+                        busy / queue). Action 0 = nearest_capable_policy.
+  actions  0..3 = which of the 4 candidates the patient goes to
   reward   minus emergency cost (urgency-weighted wait + minutes past max_wait,
            with the objective's weights). Two ways to hand it out:
              "own"     each step gets the cost of its own patient
@@ -33,11 +37,12 @@ from typing import List, NamedTuple, Optional, Tuple
 
 from surgiflow.agents.baselines import _estimated_start
 
-K = 3                          # candidates the agent chooses from (actions 0..K-1)
+K = 4                          # candidates the agent chooses from (actions 0..K-1)
 WAIT_EDGES = (20, 60)          # best estimated call-to-surgery: <=20 / 20-60 / >60 min
 GAP_EDGES = (5, 15)            # gap to the best: <=5 / 5-15 / >15 min
-NO_CANDIDATE = len(GAP_EDGES) + 1   # gap bucket when there is no 2nd/3rd hospital
-FEATURES = ("base", "scarcity")
+FREE, BUSY, QUEUE = 0, 1, 2    # load of a hospital in the "nearest" view
+NO_CANDIDATE = 3               # state value when there is no 2nd/3rd/4th capable hospital
+VIEWS = ("ranked", "nearest")
 REWARDS = ("own", "system")
 
 
@@ -47,24 +52,40 @@ class Candidate(NamedTuple):
     hospital: int      # hospital id
     wait: float        # estimated minutes from now until surgery starts (incl. travel)
     travel: float      # ambulance minutes
-    free: int          # rooms free right now and not already claimed by a queue
+    load: int          # FREE (a room nobody has claimed), BUSY (no queue) or QUEUE
 
 
-def candidates(patient, network, clock, k: int = K) -> List[Candidate]:
-    """The k best capable hospitals, ranked exactly like capacity_aware_policy:
-    estimated wait, then travel, then id. So candidate 0 is its choice."""
+def load_level(h) -> int:
+    """What a dispatcher sees at a glance: is there a free room nobody has
+    claimed, are all rooms busy with nobody waiting, or is there a queue?"""
+    idle = sum(r.current is None for r in h.rooms)
+    queue = len(h.waiting) + len(h.inbound)
+    if idle - queue >= 1:
+        return FREE
+    return BUSY if queue == 0 else QUEUE
+
+
+def candidates(patient, network, clock, view: str = "ranked", k: int = K) -> List[Candidate]:
+    """The k capable hospitals the agent chooses from, in order.
+
+    ranked:  by estimated wait, then travel, then id (exactly capacity_aware_policy)
+    nearest: by travel, then id (exactly nearest_capable_policy)
+    So candidate 0 is always the matching baseline's choice."""
+    if view not in VIEWS:
+        raise ValueError(f"view must be one of {VIEWS}")
     out = []
     for h in network.hospitals:
         if patient.procedure not in h.capabilities:
             continue
         travel = network.travel_time(patient.zone, h.id)
         wait = _estimated_start(h, clock + travel, clock) - clock
-        idle = sum(r.current is None for r in h.rooms)
-        free = max(0, idle - len(h.waiting) - len(h.inbound))
-        out.append(Candidate(h.id, wait, travel, free))
+        out.append(Candidate(h.id, wait, travel, load_level(h)))
     if not out:
         raise ValueError(f"no hospital can handle '{patient.procedure}'")
-    out.sort(key=lambda c: (c.wait, c.travel, c.hospital))
+    if view == "ranked":
+        out.sort(key=lambda c: (c.wait, c.travel, c.hospital))
+    else:
+        out.sort(key=lambda c: (c.travel, c.hospital))
     return out[:k]
 
 
@@ -76,17 +97,19 @@ def bucket(x: float, edges) -> int:
     return len(edges)
 
 
-def encode_state(patient, cands: List[Candidate], features: str = "base") -> Tuple[int, ...]:
-    """Squeeze one call into a few small integers (the row of the Q-table)."""
-    if features not in FEATURES:
-        raise ValueError(f"features must be one of {FEATURES}")
-    best = cands[0].wait
-    gaps = [bucket(c.wait - best, GAP_EDGES) for c in cands[1:3]]
-    gaps += [NO_CANDIDATE] * (2 - len(gaps))       # fewer than 3 capable hospitals
-    state = (patient.urgency, bucket(best, WAIT_EDGES), *gaps)
-    if features == "scarcity":
-        state += (min(cands[0].free, 2),)           # 0 / 1 / 2+ free rooms at the best
-    return state
+def encode_state(patient, cands: List[Candidate], view: str = "ranked", k: int = K) -> Tuple[int, ...]:
+    """Squeeze one call into a few small integers (the row of the Q-table).
+    Missing candidates (fewer than k capable hospitals) get NO_CANDIDATE."""
+    if view == "ranked":
+        best = cands[0].wait
+        rest = [bucket(c.wait - best, GAP_EDGES) for c in cands[1:k]]
+        rest += [NO_CANDIDATE] * (k - 1 - len(rest))
+        return (patient.urgency, bucket(best, WAIT_EDGES), *rest)
+    if view == "nearest":
+        loads = [c.load for c in cands[:k]]
+        loads += [NO_CANDIDATE] * (k - len(loads))
+        return (patient.urgency, *loads)
+    raise ValueError(f"view must be one of {VIEWS}")
 
 
 # ---------- playing a day (recording) ----------
@@ -108,13 +131,15 @@ class RLAllocator:
     Use a fresh RLAllocator for every day (Setup is built fresh per day).
     """
 
-    def __init__(self, agent, k: int = K, features: str = "base"):
-        self.agent, self.k, self.features = agent, k, features
+    def __init__(self, agent, view: str = "ranked", k: int = K):
+        if view not in VIEWS:
+            raise ValueError(f"view must be one of {VIEWS}")
+        self.agent, self.view, self.k = agent, view, k
         self.steps: List[Step] = []
 
     def __call__(self, patient, network, clock):
-        cands = candidates(patient, network, clock, self.k)
-        state = encode_state(patient, cands, self.features)
+        cands = candidates(patient, network, clock, self.view, self.k)
+        state = encode_state(patient, cands, self.view, self.k)
         allowed = tuple(range(len(cands)))
         action = self.agent.choose(state, allowed)
         if action not in allowed:
@@ -124,8 +149,9 @@ class RLAllocator:
 
 
 class GreedyAgent:
-    """Always action 0: reproduces capacity_aware_policy. Used in tests and as
-    a sanity check for the environment."""
+    """Always action 0: reproduces the view's baseline (capacity_aware_policy
+    for "ranked", nearest_capable_policy for "nearest"). Sanity check and the
+    starting line each agent is compared with."""
 
     def choose(self, state, allowed):
         return 0
