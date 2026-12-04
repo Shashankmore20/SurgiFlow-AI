@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import copy
 import heapq
+import itertools
 import random
 import zlib
 
@@ -64,7 +65,12 @@ class RolloutAllocator:
         saved = sim.allocate
         sim.allocate = None                      # don't copy this allocator into the copy
         try:
-            memo = {}
+            # Python 3.14 can't copy itertools.count (the event tie-breaker), so give
+            # the real sim and the copy each a fresh counter at the same position.
+            # Event order is unchanged: numbers only have to keep increasing.
+            n = next(sim._tie)
+            sim._tie = itertools.count(n)
+            memo = {id(sim._tie): itertools.count(n)}
             twin = copy.deepcopy(sim, memo)
             p = copy.deepcopy(patient, memo)
         finally:
