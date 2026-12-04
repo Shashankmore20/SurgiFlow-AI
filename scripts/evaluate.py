@@ -15,14 +15,16 @@ import os
 from pathlib import Path
 
 from surgiflow.evaluation.harness import compare, evaluate, format_summary, save, summarize
-from surgiflow.evaluation.methods import METHODS
+from surgiflow.evaluation.harness import load_config
+from surgiflow.evaluation.methods import METHODS, available
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("--methods", nargs="+", choices=sorted(METHODS), default=sorted(METHODS))
+    ap.add_argument("--methods", nargs="+", choices=sorted(METHODS),
+                    help="default: every method that can run on this config")
     ap.add_argument("--seeds", type=int, default=50, help="number of days (seeds 0..N-1)")
     ap.add_argument("--config", default=str(ROOT / "configs/base.json"))
     ap.add_argument("--workers", type=int, default=os.cpu_count() or 1)
@@ -30,6 +32,12 @@ def main():
     ap.add_argument("--out", default=str(ROOT / "results"))
     args = ap.parse_args()
 
+    if args.methods is None:
+        cfg = load_config(args.config)
+        args.methods = [m for m in sorted(METHODS) if available(METHODS[m], cfg)]
+        skipped = sorted(set(METHODS) - set(args.methods))
+        if skipped:
+            print(f"(skipping, not available for this config: {', '.join(skipped)})\n")
     methods = [METHODS[m] for m in args.methods]
     seeds = list(range(args.seeds))
     rows = evaluate(methods, seeds, args.config, workers=args.workers)

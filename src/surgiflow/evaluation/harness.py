@@ -23,7 +23,9 @@ COMPONENTS = ("wait", "delay", "overtime", "disruption", "imbalance", "transfers
 
 
 def load_config(path):
-    return json.loads(Path(path).read_text())
+    cfg = json.loads(Path(path).read_text())
+    cfg.setdefault("_name", Path(path).stem)     # e.g. "boston": picks the trained RL model
+    return cfg
 
 
 def run_day(method, config_path, seed):
