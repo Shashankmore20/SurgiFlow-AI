@@ -28,6 +28,9 @@ from surgiflow.agents.sa import sa_before_run
 from surgiflow.agents.transfers import transfer_if_faster
 from surgiflow.agents.rl.linear_q import LinearQAllocator
 from surgiflow.agents.rollout import RolloutAllocator
+from surgiflow.agents.rl_env import RLAllocator
+from surgiflow.agents.tabular import QLearningAgent, SarsaAgent
+from surgiflow.agents.tabular_train import model_path as tabular_model_path
 
 
 @dataclass
@@ -124,6 +127,58 @@ def build_rollout(cfg):
     return Setup(urgency_first_policy, RolloutAllocator(cfg, futures=12), transfer=transfer_if_faster)
 
 
+# ---- 4.x learned allocation, tabular (D22, D25) -----------------------------
+# Agent A ("nearest" view) learns from scratch; Agent B ("ranked" view) starts
+# from capacity-aware. The run-0 model is used: chosen before seeing test days,
+# not the best of the ten runs. scripts/eval_tabular_runs.py tests every run (D25).
+TABULAR_AGENTS = {"q": QLearningAgent, "sarsa": SarsaAgent}
+
+
+def _build_tabular(cfg, view, algo, transfers=False, run=0):
+    path = tabular_model_path(cfg, view, algo, run=run, transfers=transfers)
+    if not path.exists():
+        flag = " --transfers" if transfers else ""
+        raise FileNotFoundError(f"no trained model {path.name}; run: python scripts/train_tabular.py "
+                                f"--config configs/{cfg.get('_name', 'base')}.json "
+                                f"--view {view} --algo {algo}{flag}")
+    agent = TABULAR_AGENTS[algo].load(path, epsilon=0.0)       # greedy, read-only
+    return Setup(urgency_first_policy, RLAllocator(agent, view),
+                 transfer=transfer_if_faster if transfers else None)
+
+
+def build_tabular_nearest_q(cfg):
+    return _build_tabular(cfg, "nearest", "q")
+
+
+def build_tabular_nearest_sarsa(cfg):
+    return _build_tabular(cfg, "nearest", "sarsa")
+
+
+def build_tabular_ranked_q(cfg):
+    return _build_tabular(cfg, "ranked", "q")
+
+
+def build_tabular_ranked_sarsa(cfg):
+    return _build_tabular(cfg, "ranked", "sarsa")
+
+
+# trained and tested with transfer_if_faster on (D25 extra experiment)
+def build_tabular_nearest_q_transfer(cfg):
+    return _build_tabular(cfg, "nearest", "q", transfers=True)
+
+
+def build_tabular_nearest_sarsa_transfer(cfg):
+    return _build_tabular(cfg, "nearest", "sarsa", transfers=True)
+
+
+def build_tabular_ranked_q_transfer(cfg):
+    return _build_tabular(cfg, "ranked", "q", transfers=True)
+
+
+def build_tabular_ranked_sarsa_transfer(cfg):
+    return _build_tabular(cfg, "ranked", "sarsa", transfers=True)
+
+
 def available(method, cfg):
     """False if the method can't be built for this config (e.g. no trained model)."""
     try:
@@ -144,4 +199,12 @@ METHODS = {m.name: m for m in [
     Method("lookahead+urgency+transfer", build_rollout),
     Method("rl-q+urgency+transfer", build_rl_q),
     Method("rl-sarsa+urgency+transfer", build_rl_sarsa),
+    Method("tab-nearest-q+urgency", build_tabular_nearest_q),
+    Method("tab-nearest-sarsa+urgency", build_tabular_nearest_sarsa),
+    Method("tab-ranked-q+urgency", build_tabular_ranked_q),
+    Method("tab-ranked-sarsa+urgency", build_tabular_ranked_sarsa),
+    Method("tab-nearest-q+urgency+transfer", build_tabular_nearest_q_transfer),
+    Method("tab-nearest-sarsa+urgency+transfer", build_tabular_nearest_sarsa_transfer),
+    Method("tab-ranked-q+urgency+transfer", build_tabular_ranked_q_transfer),
+    Method("tab-ranked-sarsa+urgency+transfer", build_tabular_ranked_sarsa_transfer),
 ]}
