@@ -1,8 +1,9 @@
 """The RL allocation problem as an MDP (tasks 4.1 and 4.2, D22).
 
 The agent makes one decision per emergency call: which hospital the patient
-goes to. Scheduling stays urgency-first and transfers stay off, so any change
-in cost comes from allocation alone.
+goes to. Scheduling stays urgency-first and transfers are off by default (D25
+also trains with transfer_if_faster on), so any change in cost comes from
+allocation alone.
 
   episode  one simulated day
   step     one emergency call

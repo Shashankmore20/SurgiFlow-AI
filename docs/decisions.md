@@ -211,7 +211,7 @@ Configs that have produced results are never edited; add a new config instead.
 
 ## D22 — RL allocation as an MDP (tasks 4.1, 4.2)
 
-**Decision:** `agents/rl_env.py`. The agent decides allocation only: at each emergency call, which hospital the patient goes to. Scheduling stays urgency-first and transfers stay off, so any change in cost comes from allocation.
+**Decision:** `agents/rl_env.py`. The agent decides allocation only: at each emergency call, which hospital the patient goes to. Scheduling stays urgency-first and transfers are off by default (D25 also trains with them on), so any change in cost comes from allocation.
 
 - **Episode** one day; **step** one emergency call (about 27 per Boston day).
 - **Actions** 0–3 = one of 4 candidate hospitals. Two views (two agents):
@@ -224,9 +224,9 @@ Configs that have produced results are never edited; add a new config instead.
 - **Seeds (shared with D23):** training 100000 + 10000 × run + day, tuning 5000–5099 (learning curves, all tuning), test = harness seeds 0–199 (final numbers only).
 
 **Why:** One action per hospital would need 3^7 × 3 = 6,561 states × 7 actions on Boston, far too many for a table. Ranked candidates keep the table small on any network. On Boston the top candidates are usually close (2nd within 10 min of the best on 83% of calls, median gap 2 min), so the ranked state records the gaps, not each candidate's absolute wait. Two views separate two questions: can RL learn what the heuristic knows (Agent A), and can it improve on it (Agent B)?
-**Design experiments (60 validation days, 3 training runs each, 3,000 days, own reward):** Agent A: 3/4/5/7 candidates closed 59/66/51/42% of the gap between nearest and capacity-aware; 4 load levels instead of 3 did not help; 6,000 training days did not beat 3,000. Agent B: 3/4/5/7 candidates gave +20/+6/+32/+68 vs the heuristic with margin 10 (+67/+35 for 3/4 without margin). Too many states are visited too rarely to learn. An oracle that knows the future would beat the heuristic by 13.7%, but measured from observable information no deviation from it helps reliably, so Agent B can match the heuristic but not beat it. These were exploratory runs made while choosing the design, with throwaway scripts outside the repo; they are re-run with `scripts/train_tabular.py` and replaced by the reproducible numbers.
-**Limits:** Actions are ranks, not hospitals, so the agent cannot learn facts about a particular hospital. Electives' disruption and overtime are not in the reward; the harness still scores the full objective. Transfers are off.
-**Revisit:** Time of day as a feature; training with transfers on; function approximation (not tabular) with richer observations.
+**Design experiments (60 validation days, 3 training runs each, 3,000 days, own reward):** Agent A: 3/4/5/7 candidates closed 59/66/51/42% of the gap between nearest and capacity-aware; 4 load levels instead of 3 did not help; 6,000 training days did not beat 3,000. Agent B: 3/4/5/7 candidates gave +20/+6/+32/+68 vs the heuristic with margin 10 (+67/+35 for 3/4 without margin). Too many states are visited too rarely to learn. An oracle that knows the future would beat the heuristic by 13.7%, but measured from observable information no deviation from it helps reliably, so Agent B can match the heuristic but not beat it. These were exploratory runs made while choosing the design, with throwaway scripts outside the repo. The chosen design (4 candidates, margin 10 for Agent B) was re-run reproducibly with `scripts/train_tabular.py`, 10 runs, on test days: see D25 for the numbers to cite. The other variants and the oracle figure remain exploratory.
+**Limits:** Actions are ranks, not hospitals, so the agent cannot learn facts about a particular hospital. Electives' disruption and overtime are not in the reward; the harness still scores the full objective. Transfers are off in the main result (on in D25's second experiment).
+**Revisit:** Time of day as a feature; function approximation (not tabular) with richer observations. Results: D25.
 
 ## D23 — Learned allocation with function approximation (complements D22)
 
@@ -254,3 +254,32 @@ Configs that have produced results are never edited; add a new config instead.
 - Boston, 60 test days, paired: 4 futures -2.4 (95% CI -62.9 to +58.2); **12 futures -66.2 (95% CI -125.3 to -7.1)**, about 3% better. Fewer critical delays, slightly more disruption and transfers.
   **Conclusion:** allocation above capacity-aware has little room: about 3% on Boston, none on base. A lookahead with enough futures finds it; learning from day-level rewards (D22, D23) could not. Cost: roughly 6 s per Boston day here with 12 futures.
   **Next:** distil the lookahead into the linear allocator (imitation), so the gain is available at the cost of one feature evaluation; RL proper moves to a decision with more room (replanning, D-next).
+
+## D25 — Tabular RL results (tasks 4.3–4.6)
+
+**Decision:** Train both D22 agents with Q-learning and SARSA (`agents/tabular.py`, `agents/tabular_train.py`, `scripts/train_tabular.py`): 3,000 training days, ε from 0.3 to 0.02 (linear), α = 1/visits, γ = 0.5; Agent B with margin 10 (it leaves action 0 only if another action's Q-value is more than 10 better). **10 independent runs per agent**, decided before looking at test results, and all 10 are reported. Each run keeps its final agent, not its best checkpoint (D23 showed best-checkpoint selection overstates results). Transfers off for the main result; the same training with `--transfers` (transfer_if_faster on during training and testing) as a second experiment.
+**Registered:** `tab-{nearest,ranked}-{q,sarsa}+urgency` and `...+urgency+transfer` in `methods.py`, using run 0 (chosen before testing, not the best run). `scripts/eval_tabular_runs.py` plays all 80 models on test days 0–199 against the matching heuristic, paired by day. Models are committed in `models/`.
+**Results (Boston, 200 test days).** diff = agent − capacity-aware on the same day (negative = agent better), mean over 10 runs with a 95% CI over runs. Gap closed = share of the gap between nearest and capacity-aware.
+
+| agent         | transfers | diff [95% CI]           | runs better on average | gap closed | transfers/day |
+| ------------- | --------- | ----------------------- | ---------------------- | ---------- | ------------- |
+| A, Q-learning | off       | +175.7 [+158.3, +193.1] | 0/10                   | 65.6%      | —             |
+| A, SARSA      | off       | +170.4 [+156.3, +184.5] | 0/10                   | 66.7%      | —             |
+| B, Q-learning | off       | −3.4 [−12.4, +5.5]      | 6/10                   | 100.7%     | —             |
+| B, SARSA      | off       | −1.3 [−7.8, +5.3]       | 7/10                   | 100.2%     | —             |
+| A, Q-learning | on        | +69.8 [+62.9, +76.7]    | 0/10                   | 58.7%      | 2.02          |
+| A, SARSA      | on        | +77.7 [+66.7, +88.7]    | 0/10                   | 54.0%      | 2.02          |
+| B, Q-learning | on        | −3.3 [−9.2, +2.7]       | 7/10                   | 101.9%     | 0.40          |
+| B, SARSA      | on        | −8.0 [−16.0, +0.1]      | 8/10                   | 104.7%     | 0.41          |
+
+Heuristics: urgency+nearest 2821.0, urgency+capacity 2309.6 (transfers off); urgency+nearest+transfer 2458.2 (2.90 transfers/day), urgency+capacity+transfer 2289.2 (0.35/day).
+
+**What it shows:**
+
+- **Agent A learns capacity-awareness from experience.** Starting from "always the nearest hospital", every run closes about two thirds of the gap to the hand-built heuristic. With transfers on, it needs fewer of them than nearest does (2.0 vs 2.9 per day): it makes fewer mistakes that need repairing.
+- **Agent B matches the heuristic within about 0.5% in all four settings; it does not beat it.** The best result, SARSA with transfers (−8.0, CI −16.0 to +0.1, better on average in 8/10 runs), is suggestive but its CI reaches zero. Q-learning vs SARSA: no difference the data supports.
+- **Why 10 runs:** with 3 runs, B looked worse without transfers (run 0: +4.7 and +17.1) and better with them (−0.6 to −22.1), which suggested that transfers made the difference. With 10 runs both settings are ties. Single runs whose CI excludes zero (1 of 10 in two groups) are what chance predicts when testing 10 runs.
+- **Consistent with D23 and D24:** linear RL found no gain, and the rollout found about 3% only by sampling the future (6 s per day). The information visible at the moment of a call is already used well by capacity-aware allocation; what headroom remains comes from not knowing the future.
+
+**Limits:** One network (Boston) and one weighting of the objective. The `own` reward (D22) leaves out the 15-per-transfer penalty, so with transfers on the agent doesn't see it (about 6 per day for B and 30 for A); the test table scores the full objective, penalty included. Tuning-day and test-day means for the same model differ by up to about 20; only test days are reported. The 13.7% oracle figure in D22 comes from exploratory scripts and was not re-run here.
+**Revisit:** Add the transfer penalty to the reward (this changes D22's reward, so it's a team decision) and retrain the transfers-on agents; time of day in the state.
