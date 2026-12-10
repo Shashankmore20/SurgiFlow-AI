@@ -1,6 +1,6 @@
 """Train the learned allocation policy (4.5/4.6, D23).
 
-    python scripts/train_rl.py --config configs/boston.json --algo q
+    python scripts/train_rl.py --config configs/boston.json --algo q --alpha 0.002   # reproduces models/alloc_linear_q_boston.json
     python scripts/train_rl.py --config configs/base.json --algo sarsa --episodes 600
 
 Seeds are kept apart so we never tune on the days we report (D23):

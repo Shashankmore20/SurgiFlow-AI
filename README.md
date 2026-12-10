@@ -21,6 +21,11 @@ python scripts/evaluate.py --methods fifo+nearest urgency+nearest
 
 Prints a summary table and saves `results/eval_<timestamp>/` (per-day results, summary, head-to-head comparison, run info). Add new methods in `src/surgiflow/evaluation/methods.py`.
 
+```bash
+python scripts/verify.py        # audits every method on 50 Boston days; all checks pass, fingerprint hash 947d00e4fcc8ce9a
+python scripts/make_results.py --run   # final table + figures (docs/results.md, docs/images/boston_*.png)
+```
+
 
 ## Search methods (part 3)
 
