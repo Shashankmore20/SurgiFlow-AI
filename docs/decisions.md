@@ -255,6 +255,8 @@ Configs that have produced results are never edited; add a new config instead.
   **Conclusion:** allocation above capacity-aware has little room: about 3% on Boston, none on base. A lookahead with enough futures finds it; learning from day-level rewards (D22, D23) could not. Cost: roughly 6 s per Boston day here with 12 futures.
   **Next:** distil the lookahead into the linear allocator (imitation), so the gain is available at the cost of one feature evaluation; RL proper moves to a decision with more room (replanning, D-next).
 
+**Update (D27):** `resample_future` drew random durations for in-progress surgeries in the simulator's heap order, which depends on their real (hidden) end times, so samples were weakly tied to hidden information. Now drawn in surgery-id order (found by D27's no-peeking test). The lookahead was re-measured after the fix on test days 0-49: Boston −85.2 (−3.5%, 95% CI −158.9 to −11.5, better on 30/50); base −6.9 (CI −52.1 to +38.3). Same conclusion as above.
+
 ## D25 — Tabular RL results (tasks 4.3–4.6)
 
 **Decision:** Train both D22 agents with Q-learning and SARSA (`agents/tabular.py`, `agents/tabular_train.py`, `scripts/train_tabular.py`): 3,000 training days, ε from 0.3 to 0.02 (linear), α = 1/visits, γ = 0.5; Agent B with margin 10 (it leaves action 0 only if another action's Q-value is more than 10 better). **10 independent runs per agent**, decided before looking at test results, and all 10 are reported. Each run keeps its final agent, not its best checkpoint (D23 showed best-checkpoint selection overstates results). Transfers off for the main result; the same training with `--transfers` (transfer_if_faster on during training and testing) as a second experiment.
@@ -283,3 +285,52 @@ Heuristics: urgency+nearest 2821.0, urgency+capacity 2309.6 (transfers off); urg
 
 **Limits:** One network (Boston) and one weighting of the objective. The `own` reward (D22) leaves out the 15-per-transfer penalty, so with transfers on the agent doesn't see it (about 6 per day for B and 30 for A); the test table scores the full objective, penalty included. Tuning-day and test-day means for the same model differ by up to about 20; only test days are reported. The 13.7% oracle figure in D22 comes from exploratory scripts and was not re-run here.
 **Revisit:** Add the transfer penalty to the reward (this changes D22's reward, so it's a team decision) and retrain the transfers-on agents; time of day in the state.
+
+## D26 — Genetic algorithm for the static elective plan, tuning and benchmark (3.4, 3.6, 3.8)
+
+**Decision:** `agents/ga.py`, registered as `ga+urgency+capacity`. Same chromosome, cost and moves as SA (D17–D19): a Plan, scored by PlanCost (K = 8 practice days), mutated with `Plan.neighbour`. Crossover per hospital: the child takes each hospital's whole room layout from one parent (always valid, since electives never change hospital); rooms holding the same cases in both parents also get their order mixed (order crossover). Tournament selection (3), 2 elites, crossover probability 0.8, first population = default plan + mutants (warm start). Each distinct plan is scored once (cache). Own stream `seed*1000 + 9`.
+**Equal budget:** SA's 1000 iterations are only ~150–230 real cost evaluations per day (most random moves are infeasible on full days, D17), so the GA gets 200. `anneal` gained an optional `history` (doesn't change the run) for convergence curves.
+**Tuning (3.6), on tuning days only:** `scripts/tune_search.py` scores each setting by its improvement over the default plan on 40 FRESH practice days it never searched on (base: 12 tuning days; Boston: 6).
+
+| setting | base: gain on practice days | base: gain on fresh days | Boston: practice | Boston: fresh |
+|---|---|---|---|---|
+| SA, 1000 iters, K=8 (default) | 143 | 16 ± 20 | 256 | 29 ± 31 |
+| SA, K=16 | 98 | 27 ± 28 | 223 | 37 ± 33 |
+| SA, 5000 iters | 170 | 25 ± 23 | 338 | 25 ± 62 |
+| GA, 200 evals, pop 20, 2 moves, K=8 (default) | 148 | 24 ± 24 | 254 | 16 ± 70 |
+| GA, 200 evals, pop 10, 1 move | 153 | 22 ± 21 | 275 | 32 ± 54 |
+| GA, K=16 | 97 | 20 ± 18 | 213 | 26 ± 50 |
+| GA, 1000 evals | 172 | 18 ± 20 | 349 | 38 ± 46 |
+
+Every setting gains 6–10× more on the days it searched than on fresh days; no setting's fresh-day gain is distinguishable from zero or from the others. More search raises the in-sample number, not the real one. Defaults kept.
+**Convergence (3.9):** `scripts/convergence.py` → `results/figures/sa_ga_convergence_base.png`. Same 200-evaluation budget, 12 tuning days: GA climbs faster early (55 vs 26 after 10 evaluations), both end near 145 on their practice days; on fresh days SA keeps 16, GA 24.
+**Benchmark (3.8), test days 0–49, paired by day vs `urgency+capacity`:**
+
+| | base | Boston |
+|---|---|---|
+| SA | −0.0 (95% CI −46.0 to +46.0), 26/24 days | **+77.0 (+0.2 to +153.9), 20/30, +3.2%** |
+| GA | +21.7 (−32.8 to +76.3), 24/25 | +47.0 (−37.3 to +131.2), 24/26 |
+
+**Conclusion:** optimizing a fixed morning plan doesn't pay: SA and GA find plans that are much better on the days they're scored on but not on new days, and on Boston SA is slightly worse. GA reaches good in-sample plans faster than SA, but that only means it overfits faster. Consistent with D19.
+**Why:** the plan only sets when electives become available (the simulator ignores rooms, D11/D19), most moves are infeasible on full days (D17), and the day's real cost comes from emergencies a morning plan can't know about (the clairvoyant gap, D24 discussion).
+
+## D27 — Warm-start replanning on disruption (3.5)
+
+**Decision:** `agents/replan.py`, registered as `replan+capacity+transfer`. When an emergency is sent to a hospital during regular hours, that hospital's not-yet-started electives are re-sequenced by a short SA (20 iterations) that starts from the current sequence (warm start). Scheduling uses `PlanOrderPolicy`: emergencies by urgency exactly as urgency-first, then electives in the latest replanned order. Allocation stays capacity-aware; transfers stay `transfer_if_faster`.
+**What may change:** only the ORDER in which waiting electives go into free rooms. Patients still arrive at their booked time and disruption is still measured against the morning plan, so the replanner can't improve its numbers by moving the goalposts (tested).
+**Scoring a candidate order:** copy the simulation, send the new emergency, give the copy the candidate order, play the rest of the day on 12 sampled futures with the lookahead's no-peeking rules (D24, shared code `fork`/`resample_future`/`send` in `rollout.py`); all candidates share the same futures. Plus λ × total position change (stability), so only clearly better reorders are adopted.
+**Tested:** with no replans it is exactly `urgency+capacity+transfer` (6 days, both networks); same visible situation with different hidden futures gives the same decision; booked times never move; the real simulation is untouched; repeatable.
+**Leak found and fixed:** the no-peeking test first FAILED: in-progress surgeries got their sampled durations in heap order, which depends on real end times. Now drawn by surgery id (also affects the lookahead; see D24 update).
+**Tuning (3.6), tuning days 5000–5019, paired vs urgency+capacity+transfer** (`scripts/tune_replan.py`):
+
+| setting | base | Boston |
+|---|---|---|
+| 4 futures, λ=0 | −11.6 [−33.7, +10.5] | +4.9 [−89.2, +99.0] |
+| 12 futures, λ=0 | −10.1 [−45.6, +25.5] | +25.1 [−58.0, +108.1] |
+| **12 futures, λ=5 (chosen)** | **−17.0 [−43.5, +9.5]** | **−9.7 [−46.1, +26.8]** |
+| 12 futures, λ=20 | −12.3 (2/20 days differ) | +1.1 (barely changes anything) |
+
+Chosen by the rule fixed in advance (best mean on tuning days); none is significant. Without a stability penalty, Boston got worse: the replanner chased noise in its sampled futures.
+**Benchmark (3.8), test days 0–49, paired vs urgency+capacity+transfer:** base −14.6 (−1.5%, 95% CI −40.5 to +11.4; better 15, worse 6, tied 29); Boston +18.4 (+0.8%, CI −26.0 to +62.9; 21/20/9). Lookahead allocation on the same days: Boston −85.2 (−3.5%, CI −158.9 to −11.5).
+**Conclusion:** re-sequencing electives during the day gives no reliable gain. With urgency-first scheduling, emergencies already jump the queue, and among electives (90 or 180 min) the order mostly trades disruption against overtime. Of everything tried for parts 3 and 4, only the lookahead allocator beats the best rule, by about 3.5% on Boston, and only by sampling futures at run time (~6 s per day).
+**Limits:** reordering only (no moving electives between hospitals, no postponing, no holding a room for an expected emergency); triggers only on emergencies during regular hours; ~10 s per Boston day.

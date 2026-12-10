@@ -25,6 +25,8 @@ from surgiflow.agents.baselines import capacity_aware_policy, urgency_first_poli
 from surgiflow.sim.core import Simulator, fifo_policy, nearest_capable_policy
 
 from surgiflow.agents.sa import sa_before_run
+from surgiflow.agents.ga import ga_before_run
+from surgiflow.agents.replan import PlanOrderPolicy, ReplanningAllocator
 from surgiflow.agents.transfers import transfer_if_faster
 from surgiflow.agents.rl.linear_q import LinearQAllocator
 from surgiflow.agents.rollout import RolloutAllocator
@@ -86,6 +88,20 @@ def build_sa_fast(cfg):
     return Setup(urgency_first_policy, capacity_aware_policy,
                  before_run=partial(sa_before_run, iters=40, k=2))
 
+# ---- 3.4 genetic algorithm on the elective plan (D26) -----------------------
+# Same budget as SA: SA's 1000 iterations are ~200 real cost evaluations per day
+# (most random moves are infeasible on full days, D17), so the GA gets 200.
+def build_ga_urgency_capacity(cfg):
+    return Setup(urgency_first_policy, capacity_aware_policy,
+                 before_run=partial(ga_before_run, evaluations=200))
+
+
+def build_ga_fast(cfg):
+    """Small budget for tests and quick checks."""
+    return Setup(urgency_first_policy, capacity_aware_policy,
+                 before_run=partial(ga_before_run, evaluations=20, population=6, k=2))
+
+
 # ---- 2.11 inter-hospital transfers -----------------------------------------
 def build_urgency_capacity_transfer(cfg):
     return Setup(urgency_first_policy, capacity_aware_policy, transfer=transfer_if_faster)
@@ -94,6 +110,15 @@ def build_urgency_capacity_transfer(cfg):
 def build_urgency_nearest_transfer(cfg):
     """Naive allocation repaired by transfers: shows what transfers alone can recover."""
     return Setup(urgency_first_policy, nearest_capable_policy, transfer=transfer_if_faster)
+
+
+# ---- 3.5 warm-start replanning on disruption (D27) -------------------------
+REPLAN = dict(iters=20, futures=12, lam=5.0)       # chosen on tuning days 5000-5019 (D27)
+
+
+def build_replan(cfg):
+    policy = PlanOrderPolicy()
+    return Setup(policy, ReplanningAllocator(cfg, policy, **REPLAN), transfer=transfer_if_faster)
 
 
 # ---- 4.x learned allocation, linear (D23) -------------------------------------------
@@ -194,9 +219,11 @@ METHODS = {m.name: m for m in [
     Method("fifo+capacity", build_fifo_capacity),
     Method("urgency+capacity", build_urgency_capacity),
     Method("sa+urgency+capacity", build_sa_urgency_capacity),
+    Method("ga+urgency+capacity", build_ga_urgency_capacity),
     Method("urgency+nearest+transfer", build_urgency_nearest_transfer),
     Method("urgency+capacity+transfer", build_urgency_capacity_transfer),
     Method("lookahead+urgency+transfer", build_rollout),
+    Method("replan+capacity+transfer", build_replan),
     Method("rl-q+urgency+transfer", build_rl_q),
     Method("rl-sarsa+urgency+transfer", build_rl_sarsa),
     Method("tab-nearest-q+urgency", build_tabular_nearest_q),

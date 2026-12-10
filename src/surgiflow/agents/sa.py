@@ -26,20 +26,34 @@ def initial_temperature(plan, cost_fn, rng, tries=30):
     return -(sum(ups) / len(ups)) / math.log(ACCEPT_AT_START)
 
 ##annealing loop
-def anneal(plan, cost_fn, rng, iters=1000, t_end_frac=0.01):
-    """Returns (best plan, its cost). Never worse than the starting plan."""
-    cur, cur_c = plan, cost_fn(plan)
+def anneal(plan, cost_fn, rng, iters=1000, t_end_frac=0.01, history=None):
+    """Returns (best plan, its cost). Never worse than the starting plan.
+
+    history: optional list; gets (cost evaluations so far, best cost so far)
+    after every evaluation, for convergence curves (3.9). Doesn't change the run.
+    """
+    evals = [0]
+
+    def scored(p):
+        evals[0] += 1
+        return cost_fn(p)
+
+    cur, cur_c = plan, scored(plan)
     best, best_c = cur, cur_c
-    t = initial_temperature(plan, cost_fn, rng)
+    t = initial_temperature(plan, scored, rng)
     alpha = t_end_frac ** (1 / iters)        # T reaches t_end_frac * T0 at the end
+    if history is not None:
+        history.append((evals[0], best_c))
     for _ in range(iters):
         cand = cur.neighbour(rng)
         if cand is not None:
-            c = cost_fn(cand)
+            c = scored(cand)
             if c <= cur_c or rng.random() < math.exp((cur_c - c) / t):
                 cur, cur_c = cand, c
                 if c < best_c:
                     best, best_c = cand, c
+            if history is not None:
+                history.append((evals[0], best_c))
         t *= alpha
     return best, best_c
 
