@@ -61,63 +61,83 @@ class RolloutAllocator:
 
     # ------------------------------------------------------------ one future
     def _play_out(self, patient, hid, clock, seed):
-        sim = self.sim
-        saved = sim.allocate
-        sim.allocate = None                      # don't copy this allocator into the copy
-        try:
-            # Python 3.14 can't copy itertools.count (the event tie-breaker), so give
-            # the real sim and the copy each a fresh counter at the same position.
-            # Event order is unchanged: numbers only have to keep increasing.
-            n = next(sim._tie)
-            sim._tie = itertools.count(n)
-            memo = {id(sim._tie): itertools.count(n)}
-            twin = copy.deepcopy(sim, memo)
-            p = copy.deepcopy(patient, memo)
-        finally:
-            sim.allocate = saved
+        twin, p = fork(self.sim, patient)
         twin.allocate = self.base
         rng = random.Random(seed)
-        self._resample_future(twin, clock, rng)
-
-        # what _on_call would do with this choice
-        p.hospital = hid
-        twin.network.hospitals[hid].inbound.append(p)
-        twin.schedule(clock + twin.network.travel_time(p.zone, hid), "ARRIVAL", p)
-
+        resample_future(twin, clock, rng, self.cfg)
+        send(twin, p, hid, clock)
         twin.run(until=self.cfg["horizon_min"])
         return accrued_cost(twin, self.cfg, self.cfg["horizon_min"], final=True)
 
     def _resample_future(self, twin, clock, rng):
-        """Replace everything the dispatcher can't know with sampled values."""
-        kept = []
-        for time, tie, kind, data in twin._events:
-            if kind in ("CALL", "CANCEL"):
-                continue                         # real future calls / cancellations: unknown
-            if kind == "END":
-                s = data.current                 # surgery in progress in this room
-                elapsed = clock - s.start_time
-                d = sample_actual_duration(s.duration, rng, self.sigma)
-                for _ in range(20):              # must run longer than it already has
-                    if d > elapsed:
-                        break
-                    d = sample_actual_duration(s.duration, rng, self.sigma)
-                end = s.start_time + max(d, elapsed + 1)
-                row = twin._rows[s.id]
-                row["end"], row["actual"] = end, end - s.start_time
-                s.actual_duration = end - s.start_time
-                time = end
-            kept.append((time, tie, kind, data))
-        twin._events = kept
-        heapq.heapify(twin._events)
+        resample_future(twin, clock, rng, self.cfg)
 
-        # not started yet: fresh duration around the plan
-        pending = [d for _, _, k, d in twin._events if k == "ARRIVAL"]
-        pending += [s for h in twin.network.hospitals for s in h.waiting + h.inbound]
-        for s in sorted({id(x): x for x in pending}.values(), key=lambda x: x.id):
-            s.actual_duration = sample_actual_duration(s.duration, rng, self.sigma)
 
-        # fresh future calls, after now
-        for call_time, zone, s in generate_emergencies(self.cfg, rng):
-            if call_time > clock:
-                s.id = f"future-{s.id}"
-                twin.add_emergency(s, call_time, zone)
+# ---- shared by the lookahead (3.7) and replanning (3.5) --------------------------
+def fork(sim, *extra):
+    """Deep copy of a running simulation (and of `extra` objects, consistently).
+    The real simulation is not changed; its allocator is left out of the copy."""
+    saved = sim.allocate
+    sim.allocate = None                      # don't copy the allocator into the copy
+    try:
+        # Python 3.14 can't copy itertools.count (the event tie-breaker), so give
+        # the real sim and the copy each a fresh counter at the same position.
+        # Event order is unchanged: numbers only have to keep increasing.
+        n = next(sim._tie)
+        sim._tie = itertools.count(n)
+        memo = {id(sim._tie): itertools.count(n)}
+        twin = copy.deepcopy(sim, memo)
+        copies = [copy.deepcopy(x, memo) for x in extra]
+    finally:
+        sim.allocate = saved
+    return (twin, *copies)
+
+
+def send(twin, patient, hid, clock):
+    """What Simulator._on_call does once the hospital is chosen."""
+    patient.hospital = hid
+    twin.network.hospitals[hid].inbound.append(patient)
+    twin.schedule(clock + twin.network.travel_time(patient.zone, hid), "ARRIVAL", patient)
+
+
+def resample_future(twin, clock, rng, cfg):
+    """Replace everything a dispatcher can't know with sampled values (D24)."""
+    sigma = cfg.get("duration_sigma", 0.25)
+    kept, running = [], []
+    for time, tie, kind, data in twin._events:
+        if kind in ("CALL", "CANCEL"):
+            continue                         # real future calls / cancellations: unknown
+        if kind == "END":
+            running.append((tie, data))
+            continue
+        kept.append((time, tie, kind, data))
+    # Surgeries in progress get fresh end times. Draw in a VISIBLE order (by id):
+    # the heap order depends on the real (hidden) end times, so drawing in heap
+    # order would tie the samples to hidden information (D27).
+    for tie, room in sorted(running, key=lambda x: x[1].current.id):
+        s = room.current
+        elapsed = clock - s.start_time
+        d = sample_actual_duration(s.duration, rng, sigma)
+        for _ in range(20):                  # must run longer than it already has
+            if d > elapsed:
+                break
+            d = sample_actual_duration(s.duration, rng, sigma)
+        end = s.start_time + max(d, elapsed + 1)
+        row = twin._rows[s.id]
+        row["end"], row["actual"] = end, end - s.start_time
+        s.actual_duration = end - s.start_time
+        kept.append((end, tie, "END", room))
+    twin._events = kept
+    heapq.heapify(twin._events)
+
+    # not started yet: fresh duration around the plan
+    pending = [d for _, _, k, d in twin._events if k == "ARRIVAL"]
+    pending += [s for h in twin.network.hospitals for s in h.waiting + h.inbound]
+    for s in sorted({id(x): x for x in pending}.values(), key=lambda x: x.id):
+        s.actual_duration = sample_actual_duration(s.duration, rng, sigma)
+
+    # fresh future calls, after now
+    for call_time, zone, s in generate_emergencies(cfg, rng):
+        if call_time > clock:
+            s.id = f"future-{s.id}"
+            twin.add_emergency(s, call_time, zone)

@@ -21,6 +21,17 @@ python scripts/evaluate.py --methods fifo+nearest urgency+nearest
 
 Prints a summary table and saves `results/eval_<timestamp>/` (per-day results, summary, head-to-head comparison, run info). Add new methods in `src/surgiflow/evaluation/methods.py`.
 
+
+## Search methods (part 3)
+
+```bash
+python scripts/tune_search.py --config configs/base.json --days 12      # SA/GA settings (tuning days only)
+python scripts/tune_replan.py --config configs/boston.json --days 20    # replanning settings (tuning days only)
+python scripts/convergence.py --config configs/base.json --days 12      # SA vs GA figure -> results/figures/
+python scripts/evaluate.py --config configs/boston.json --methods urgency+capacity sa+urgency+capacity ga+urgency+capacity --reference urgency+capacity
+python scripts/evaluate.py --config configs/boston.json --methods urgency+capacity+transfer lookahead+urgency+transfer replan+capacity+transfer --reference urgency+capacity+transfer
+```
+
 ## Demo
 
 Replay a simulated day: ORs, ambulances, queues and beds, animated.
