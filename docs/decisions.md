@@ -241,6 +241,7 @@ Configs that have produced results are never edited; add a new config instead.
 **Next:** Boston (7 hospitals, more room for allocation to matter); measure allocation headroom with a rollout allocator (3.7); direct search over the same weights.
 **Boston (100 test days):** rl-q 2305.5 vs urgency+capacity+transfer 2285.2; better on 44/100 days, worse on 56. The learning curve dipped and returned to the warm start; per-call rewards are dominated by noise from the rest of the day.
 **Multiple runs (Boston, 100 test days):** 8 trainings (Q-learning and SARSA, 3 independent runs each plus a slow variant). 3 runs never improved on the starting weights on tuning days; the other 5 went 43-47 wins out of 100 against capacity-aware, averaging +6.5. Learning from whole-day rewards finds no reliable gain.
+**Committed model:** `models/alloc_linear_q_boston.json` = `train_rl.py --config configs/boston.json --algo q --alpha 0.002` (1500 episodes, best on tuning days at episode 1500, tuning cost 2261.5). Reproduces byte for byte.
 
 ## D24 — Lookahead (rollout) allocation (3.7)
 
