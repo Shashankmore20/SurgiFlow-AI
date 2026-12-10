@@ -70,6 +70,8 @@ def read_runs(folders):
         config = cfg
         with open(Path(f) / "days.csv") as fh:
             for r in csv.DictReader(fh):
+                if r["method"] not in LABELS:      # e.g. extra methods in a 5.1 folder
+                    continue
                 key = (r["method"], int(r["seed"]))
                 r = {k: (v if k == "method" else float(v)) for k, v in r.items()}
                 if key in rows and abs(rows[key]["total"] - r["total"]) > 1e-6:

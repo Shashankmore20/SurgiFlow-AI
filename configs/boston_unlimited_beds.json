@@ -1,0 +1,516 @@
+{
+  "time_unit": "minutes",
+  "horizon_min": 1440,
+  "regular_hours_min": 600,
+  "duration_sigma": 0.25,
+  "bed_stay_sigma": 0.3,
+  "hospitals": [
+    {
+      "id": 0,
+      "name": "Massachusetts General Hospital",
+      "short": "MGH",
+      "n_or": 4,
+      "n_icu_beds": 10000,
+      "capabilities": [
+        "trauma",
+        "cardiac",
+        "general"
+      ],
+      "trauma_level": "I",
+      "lat": 42.3631,
+      "lon": -71.0686
+    },
+    {
+      "id": 1,
+      "name": "Brigham and Women's Hospital",
+      "short": "Brigham",
+      "n_or": 4,
+      "n_icu_beds": 10000,
+      "capabilities": [
+        "trauma",
+        "cardiac",
+        "general"
+      ],
+      "trauma_level": "I",
+      "lat": 42.3358,
+      "lon": -71.1067
+    },
+    {
+      "id": 2,
+      "name": "Beth Israel Deaconess Medical Center",
+      "short": "BIDMC",
+      "n_or": 3,
+      "n_icu_beds": 10000,
+      "capabilities": [
+        "trauma",
+        "cardiac",
+        "general"
+      ],
+      "trauma_level": "I",
+      "lat": 42.3391,
+      "lon": -71.106
+    },
+    {
+      "id": 3,
+      "name": "Boston Medical Center",
+      "short": "BMC",
+      "n_or": 3,
+      "n_icu_beds": 10000,
+      "capabilities": [
+        "trauma",
+        "cardiac",
+        "general"
+      ],
+      "trauma_level": "I",
+      "lat": 42.335,
+      "lon": -71.0726
+    },
+    {
+      "id": 4,
+      "name": "Tufts Medical Center",
+      "short": "Tufts",
+      "n_or": 3,
+      "n_icu_beds": 10000,
+      "capabilities": [
+        "trauma",
+        "cardiac",
+        "general"
+      ],
+      "trauma_level": "I",
+      "lat": 42.3496,
+      "lon": -71.0631
+    },
+    {
+      "id": 5,
+      "name": "St. Elizabeth's Medical Center",
+      "short": "St. Elizabeth's",
+      "n_or": 2,
+      "n_icu_beds": 10000,
+      "capabilities": [
+        "general"
+      ],
+      "trauma_level": "none",
+      "lat": 42.35,
+      "lon": -71.148
+    },
+    {
+      "id": 6,
+      "name": "Brigham and Women's Faulkner Hospital",
+      "short": "Faulkner",
+      "n_or": 2,
+      "n_icu_beds": 10000,
+      "capabilities": [
+        "general"
+      ],
+      "trauma_level": "none",
+      "lat": 42.301,
+      "lon": -71.128
+    }
+  ],
+  "zones": [
+    "Downtown/North End/Beacon Hill",
+    "Back Bay/Fenway",
+    "South End",
+    "Charlestown",
+    "East Boston",
+    "South Boston",
+    "Roxbury",
+    "North Dorchester",
+    "South Dorchester",
+    "Mattapan",
+    "Jamaica Plain",
+    "Roslindale",
+    "West Roxbury",
+    "Hyde Park",
+    "Allston/Brighton"
+  ],
+  "zone_locations": [
+    [
+      42.358,
+      -71.059
+    ],
+    [
+      42.347,
+      -71.088
+    ],
+    [
+      42.34,
+      -71.072
+    ],
+    [
+      42.378,
+      -71.062
+    ],
+    [
+      42.375,
+      -71.035
+    ],
+    [
+      42.335,
+      -71.045
+    ],
+    [
+      42.315,
+      -71.09
+    ],
+    [
+      42.31,
+      -71.06
+    ],
+    [
+      42.285,
+      -71.065
+    ],
+    [
+      42.272,
+      -71.09
+    ],
+    [
+      42.311,
+      -71.114
+    ],
+    [
+      42.285,
+      -71.127
+    ],
+    [
+      42.28,
+      -71.16
+    ],
+    [
+      42.255,
+      -71.125
+    ],
+    [
+      42.35,
+      -71.15
+    ]
+  ],
+  "travel_time_min": [
+    [
+      4,
+      14,
+      13,
+      9,
+      4,
+      21,
+      23
+    ],
+    [
+      8,
+      7,
+      6,
+      7,
+      7,
+      14,
+      17
+    ],
+    [
+      9,
+      9,
+      9,
+      3,
+      5,
+      18,
+      18
+    ],
+    [
+      6,
+      17,
+      16,
+      14,
+      10,
+      21,
+      28
+    ],
+    [
+      10,
+      20,
+      20,
+      16,
+      11,
+      26,
+      30
+    ],
+    [
+      11,
+      15,
+      15,
+      8,
+      8,
+      24,
+      22
+    ],
+    [
+      16,
+      9,
+      10,
+      9,
+      13,
+      17,
+      11
+    ],
+    [
+      17,
+      14,
+      15,
+      9,
+      13,
+      23,
+      16
+    ],
+    [
+      24,
+      19,
+      19,
+      16,
+      20,
+      27,
+      16
+    ],
+    [
+      28,
+      20,
+      21,
+      20,
+      24,
+      27,
+      13
+    ],
+    [
+      19,
+      9,
+      10,
+      13,
+      17,
+      15,
+      6
+    ],
+    [
+      27,
+      17,
+      18,
+      20,
+      24,
+      21,
+      6
+    ],
+    [
+      32,
+      21,
+      22,
+      26,
+      30,
+      22,
+      11
+    ],
+    [
+      34,
+      25,
+      26,
+      27,
+      31,
+      29,
+      15
+    ],
+    [
+      19,
+      12,
+      12,
+      19,
+      20,
+      3,
+      16
+    ]
+  ],
+  "transfer_time_min": [
+    [
+      0,
+      13,
+      12,
+      10,
+      6,
+      19,
+      23
+    ],
+    [
+      13,
+      0,
+      3,
+      9,
+      12,
+      11,
+      13
+    ],
+    [
+      12,
+      3,
+      0,
+      9,
+      11,
+      11,
+      14
+    ],
+    [
+      10,
+      9,
+      9,
+      0,
+      7,
+      18,
+      17
+    ],
+    [
+      6,
+      12,
+      11,
+      7,
+      0,
+      20,
+      21
+    ],
+    [
+      19,
+      11,
+      11,
+      18,
+      20,
+      0,
+      16
+    ],
+    [
+      23,
+      13,
+      14,
+      17,
+      21,
+      16,
+      0
+    ]
+  ],
+  "procedures": {
+    "general": {
+      "mean_duration_min": 90,
+      "icu_prob": 0.1,
+      "icu_stay_min": 480
+    },
+    "cardiac": {
+      "mean_duration_min": 180,
+      "icu_prob": 0.5,
+      "icu_stay_min": 480
+    },
+    "trauma": {
+      "mean_duration_min": 150,
+      "icu_prob": 0.4,
+      "icu_stay_min": 480
+    }
+  },
+  "electives": {
+    "target_utilization": 0.85,
+    "procedure_mix": {
+      "general": 0.7,
+      "cardiac": 0.3
+    },
+    "cancellation_prob": 0.05
+  },
+  "emergencies": {
+    "arrivals_per_day": 28,
+    "procedure_mix": {
+      "trauma": 0.3,
+      "general": 0.5,
+      "cardiac": 0.2
+    },
+    "urgency_levels": [
+      {
+        "level": 1,
+        "label": "critical",
+        "max_wait_min": 60,
+        "prob": 0.2
+      },
+      {
+        "level": 2,
+        "label": "urgent",
+        "max_wait_min": 240,
+        "prob": 0.4
+      },
+      {
+        "level": 3,
+        "label": "semi-urgent",
+        "max_wait_min": 1440,
+        "prob": 0.4
+      }
+    ],
+    "zone_weights": [
+      30000,
+      55000,
+      32000,
+      19000,
+      45000,
+      37000,
+      55000,
+      60000,
+      65000,
+      25000,
+      40000,
+      30000,
+      33000,
+      38000,
+      75000
+    ],
+    "hourly_profile": [
+      0.55,
+      0.5,
+      0.45,
+      0.4,
+      0.4,
+      0.45,
+      0.6,
+      0.8,
+      1.0,
+      1.15,
+      1.25,
+      1.3,
+      1.3,
+      1.3,
+      1.25,
+      1.25,
+      1.25,
+      1.25,
+      1.2,
+      1.15,
+      1.05,
+      0.95,
+      0.8,
+      0.65
+    ]
+  },
+  "objective": {
+    "urgency_wait_multiplier": {
+      "1": 4,
+      "2": 2,
+      "3": 1
+    },
+    "weights": {
+      "wait": 1,
+      "delay": 10,
+      "overtime": 0.5,
+      "disruption": 0.2,
+      "imbalance": 100,
+      "transfers": 15,
+      "unserved": 200
+    }
+  },
+  "meta": {
+    "generated_by": "scripts/build_boston_config.py",
+    "sources": "data/boston/*.csv, docs/boston_network.md, decision D20",
+    "modeled_or_total": 21,
+    "travel_model": {
+      "circuity": 1.35,
+      "speed_mph": 20.0,
+      "overhead_min": 2.0,
+      "overrides_applied": false
+    }
+  },
+  "_name": "boston",
+  "_ablation": "unlimited recovery/ICU beds (copy of boston.json, task 4.8)"
+}
