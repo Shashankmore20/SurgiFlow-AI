@@ -1,47 +1,40 @@
 # Results (5.2), SA vs GA (3.9) and error analysis (5.3)
 
-All numbers: Boston network (`configs/boston.json`), test days 0–49, current code (after the D27 leak fix). Every method runs on the same 50 seeded days, so differences are paired by day. 95% CI = 1.96 × standard error of the per-day differences. Reference = the best rule, **urgency-first + capacity-aware + transfers**.
+All numbers in sections 1 and 2: Boston network (`configs/boston.json`), **test days 0–199**, current code (after the D27 leak fix). Every method runs on the same 200 seeded days, so differences are paired by day. 95% CI = 1.96 × standard error of the per-day differences. Reference = the best rule, **urgency-first + capacity-aware + transfers**. Section 3 (error analysis) was computed on test days 0–49.
 
 Reproduce:
 
 ```bash
-python scripts/evaluate.py --config configs/boston.json --reference urgency+capacity+transfer \
-  --methods fifo+nearest urgency+nearest urgency+nearest+transfer urgency+capacity urgency+capacity+transfer \
-            rl-q+urgency+transfer tab-nearest-sarsa+urgency tab-ranked-sarsa+urgency+transfer
-python scripts/evaluate.py --config configs/boston.json --reference urgency+capacity+transfer \
-  --methods urgency+capacity+transfer lookahead+urgency+transfer replan+capacity+transfer
-python scripts/evaluate.py --config configs/boston.json --reference urgency+capacity \
-  --methods urgency+capacity sa+urgency+capacity ga+urgency+capacity
-python scripts/make_results.py results/eval_<first> results/eval_<second> results/eval_<third>
-# or, in one go (slow): python scripts/make_results.py --run --config configs/boston.json
+python scripts/make_results.py --run --config configs/boston.json --seeds 200
 ```
 
-`make_results.py` merges the runs (and stops if the same method/day disagrees between them), writes `results/final/boston_table.csv|md` and the two figures below.
+`make_results.py` runs every method on the same days (or merges earlier `evaluate.py` runs, and stops if the same method/day disagrees between them), writes `results/final/boston_table.csv|md` and the two figures below. The run was reproduced on a second machine with identical results.
 
 ## 1. Main table (5.2)
 
-| Method | Mean cost | vs best rule | 95% CI | days better / worse |
-|---|---:|---:|---|---:|
-| FIFO + nearest | 6065 | +152.0% | [+113.3, +190.6] | 0 / 50 |
-| Urgency-first + nearest | 2969 | +23.3% | [+17.4, +29.2] | 3 / 47 |
-| Urgency-first + nearest + transfers | 2601 | +8.0% | [+5.0, +11.1] | 10 / 40 |
-| Urgency-first + capacity-aware | 2436 | +1.2% | [-0.0, +2.4] | 2 / 12 |
-| **Urgency + capacity-aware + transfers (best rule)** | **2407** | — | — | — |
-| SA morning plan | 2513 | +4.4% | [+1.1, +7.7] | 19 / 31 |
-| GA morning plan | 2483 | +3.1% | [-0.3, +6.6] | 22 / 28 |
-| Replanning on disruption | 2426 | +0.8% | [-1.1, +2.6] | 21 / 20 |
-| **Lookahead allocation** | **2322** | **-3.5%** | **[-6.6, -0.5]** | **30 / 20** |
-| Tabular RL, from nearest (A) | 2591 | +7.7% | [+3.3, +12.0] | 13 / 37 |
-| Linear RL | 2464 | +2.4% | [-0.9, +5.7] | 20 / 30 |
-| Tabular RL, from capacity-aware (B) | 2397 | -0.4% | [-1.8, +1.0] | 12 / 12 |
+| Method                                               | Mean cost | vs best rule | 95% CI           | days better / worse |
+| ---------------------------------------------------- | --------: | -----------: | ---------------- | ------------------: |
+| FIFO + nearest                                       |      5498 |      +140.2% | [+123.2, +157.1] |             0 / 200 |
+| Urgency-first + nearest                              |      2821 |       +23.2% | [+20.2, +26.3]   |            10 / 190 |
+| Urgency-first + nearest + transfers                  |      2458 |        +7.4% | [+5.6, +9.2]     |            41 / 159 |
+| Urgency-first + capacity-aware                       |      2310 |        +0.9% | [+0.2, +1.5]     |             16 / 44 |
+| **Urgency + capacity-aware + transfers (best rule)** |  **2289** |            — | —                |                   — |
+| GA morning plan                                      |      2343 |        +2.3% | [+0.7, +4.0]     |            89 / 111 |
+| SA morning plan                                      |      2340 |        +2.2% | [+0.4, +4.1]     |            83 / 117 |
+| Replanning on disruption                             |      2291 |        +0.1% | [-0.8, +1.0]     |             78 / 81 |
+| **Lookahead allocation**                             |  **2206** |    **-3.6%** | **[-5.3, -2.0]** |        **117 / 83** |
+| Tabular RL, from nearest (A)                         |      2497 |        +9.1% | [+6.7, +11.4]    |            47 / 153 |
+| Linear RL                                            |      2295 |        +0.3% | [-1.4, +2.0]     |            91 / 109 |
+| Tabular RL, from capacity-aware (B)                  |      2267 |        -1.0% | [-1.9, -0.1]     |             47 / 36 |
 
-Days that tie (identical cost) are counted in neither column. SA and GA run without transfers; against their own baseline (urgency + capacity-aware, no transfers) they are +3.2% and +1.9% (D26). Tabular RL numbers here are one trained agent each; D25 has the 10-run results, which agree (A worse, B a tie).
+Days that tie (identical cost) are counted in neither column. SA and GA run without transfers; against their own baseline (urgency + capacity-aware, no transfers) they are +1.3% and +1.4%, within noise. Tabular RL rows are one trained agent each (run 0, chosen before testing). Agent B's single model looks 1.0% better here, but across all 10 training runs (D25) the mean gain is 0.35% (−8.0 per day, 95% CI over runs −16.0 to +0.1), so B is a tie with the rule, not an improvement. A is worse in all 10 runs.
 
 ![Change vs best rule](images/boston_vs_best_rule.png)
 
 **Reading it:**
-- **Allocation is where the network matters.** Prioritising urgent patients and sending them where the queue is short, not just where it's closest, takes cost from 6065 to 2436 (−60%). Transfers recover about two thirds of the nearest-vs-capacity-aware gap, but once allocation is good they add little (+1.2% → 0).
-- **Only the lookahead beats the best rule** (−3.5%, better on 30/50 days). It samples possible futures at every call, ~6 s per day.
+
+- **Allocation is where the network matters.** Prioritising urgent patients and sending them where the queue is short, not just where it's closest, takes cost from 5498 to 2310 (−58%). Transfers recover about 70% of the nearest-vs-capacity-aware gap, but once allocation is good they add little (+0.9% → 0).
+- **Only the lookahead beats the best rule** (−3.6%, better on 117/200 days). It samples possible futures at every call, ~6 s per day.
 - **Optimising the morning plan (SA, GA) or re-sequencing electives during the day (replanning) doesn't help** on unseen days.
 - **RL learns allocation but doesn't beat the rule:** A goes about two thirds of the way from nearest to capacity-aware; B and linear RL tie with it.
 
@@ -51,19 +44,21 @@ Both search the same thing: the morning elective plan (D17), scored by its mean 
 
 ![SA vs GA convergence](images/sa_ga_convergence_base.png)
 
-| | SA | GA |
-|---|---|---|
-| Gain on its practice days after 10 evaluations (base) | 26 | 55 |
-| Gain on its practice days at 200 evaluations (base) | 143 | 147 |
-| Same plans scored on 40 fresh days (base) | 16 ± 20 | 24 ± 24 |
-| Test days vs urgency + capacity-aware, base | −0.0 [−46.0, +46.0] | +21.7 [−32.8, +76.3] |
-| Test days vs urgency + capacity-aware, Boston | **+77.0 [+0.2, +153.9]** (+3.2%) | +47.0 [−37.3, +131.2] |
+|                                                        | SA                  | GA                   |
+| ------------------------------------------------------ | ------------------- | -------------------- |
+| Gain on its practice days after 10 evaluations (base)  | 26                  | 55                   |
+| Gain on its practice days at 200 evaluations (base)    | 143                 | 147                  |
+| Same plans scored on 40 fresh days (base)              | 16 ± 20             | 24 ± 24              |
+| Test days 0–49 vs urgency + capacity-aware, base (D26) | −0.0 [−46.0, +46.0] | +21.7 [−32.8, +76.3] |
+| Test days 0–199 vs best rule, Boston                   | +2.2% [+0.4, +4.1]  | +2.3% [+0.7, +4.0]   |
 
 - **Speed:** GA gets to a good plan faster: twice SA's gain after 10 evaluations, because crossover copies whole hospital layouts that already work. Both end at the same place.
-- **Quality:** none on new days. Both keep only 6–16% of their practice-day gain on fresh days, and no tuned setting (more iterations, larger K, smaller population, D26 table) changed that. On Boston test days SA is slightly worse than not searching at all; GA's difference is within noise.
+- **Quality:** none on new days. Both keep only 6–16% of their practice-day gain on fresh days, and no tuned setting (more iterations, larger K, smaller population, D26 table) changed that. On 200 Boston test days both are about 2% worse than the best rule, and within noise of their own no-transfer baseline.
 - **Verdict:** GA is the better optimiser, but optimising this plan is the wrong lever. The plan only decides when electives become available, and a day's cost is driven by emergencies the morning plan can't see. Section 3 shows what that does to the components.
 
 ## 3. Error and failure analysis (5.3)
+
+_The figure below uses test days 0–199; the numbers in sections 3.1–3.6 were computed on test days 0–49, before the 200-day run. Their conclusions match the 200-day table._
 
 ![Cost components vs best rule](images/boston_components.png)
 
@@ -91,11 +86,11 @@ Our interpretation, consistent with these numbers but not tested directly: the p
 
 The lookahead loses on 20 of 50 days (worst: +430 on day 23). Splitting the days by how expensive they are for the best rule:
 
-| Day type (best rule cost) | Days | Lookahead mean change | Days lookahead better |
-|---|---:|---:|---:|
-| Light (cheapest third) | 17 | **+55** | 6 / 17 |
-| Middle | 16 | −117 | 11 / 16 |
-| Heavy (most expensive third) | 17 | −196 | 13 / 17 |
+| Day type (best rule cost)    | Days | Lookahead mean change | Days lookahead better |
+| ---------------------------- | ---: | --------------------: | --------------------: |
+| Light (cheapest third)       |   17 |               **+55** |                6 / 17 |
+| Middle                       |   16 |                  −117 |               11 / 16 |
+| Heavy (most expensive third) |   17 |                  −196 |               13 / 17 |
 
 The per-day difference correlates −0.46 with how busy the day is. On its five worst days the lookahead's loss is almost all wait and delay (+145 to +386 wait).
 
@@ -106,7 +101,7 @@ On quiet days the rule's choice is already right, and the lookahead's 12 sampled
 ### 3.5 RL agents
 
 - **A (tabular, from nearest):** +100 wait, +77 disruption, +31 delay. It learned to avoid the worst nearest choices but still sends emergencies to busy hospitals, where they bump electives (disruption) and wait. Its state only sees a coarse ranking of hospitals (D22), not how long each queue is.
-- **B (tabular, from capacity-aware) and linear RL:** within a few points of the rule on every component. Their states hold roughly what the rule already uses, so the best they can learn is the rule. The lookahead's 3.5% comes from anticipating calls that haven't happened yet, which no RL state includes.
+- **B (tabular, from capacity-aware) and linear RL:** within a few points of the rule on every component. Their states hold roughly what the rule already uses, so the best they can learn is the rule. The lookahead's 3.6% comes from anticipating calls that haven't happened yet, which no RL state includes.
 - The RL reward leaves out disruption, overtime and the transfer penalty (D22). Agents can't learn to avoid costs they're never charged for, which fits A's disruption number.
 
 ### 3.6 Transfers repair, but at a price
@@ -115,7 +110,7 @@ With nearest-hospital allocation, transfers cut the wait penalty from +334 to +4
 
 ### 3.7 Process failures we caught
 
-- **Hidden-information leak (D27):** the lookahead's future sampling drew durations in an order that depended on real, hidden end times. No result looked wrong; it was found only because a test fed two identical visible states with different hidden futures and required the same decision. Fixed, and the lookahead re-measured (still −3.5%).
+- **Hidden-information leak (D27):** the lookahead's future sampling drew durations in an order that depended on real, hidden end times. No result looked wrong; it was found only because a test fed two identical visible states with different hidden futures and required the same decision. Fixed, and the lookahead re-measured (−3.5% on 50 days, −3.6% on 200).
 - **Overfitting looks like progress:** SA/GA and early RL checkpoints looked 2–10% better on the days they were selected on. Only scoring on separate fresh days and test days showed this.
 - **Too few runs:** with 3 RL training runs, transfers seemed to decide whether agent B beat the rule; with 10 runs both settings are ties (D25).
 
@@ -123,4 +118,4 @@ With nearest-hospital allocation, transfers cut the wait penalty from +334 to +4
 
 - **Network:** one network (Boston, 7 hospitals) with synthetic patients, calibrated to public numbers (D20); one weighting of the objective.
 - **Methods:** replanning only reorders electives; RL rewards don't cover every cost component.
-- **Evidence:** 50 test days per method. The lookahead's CI (−6.6% to −0.5%) is clear of zero but wide.
+- **Evidence:** 200 test days per method for the main table (section 3: 50). The lookahead's CI (−5.3% to −2.0%) is clear of zero.
