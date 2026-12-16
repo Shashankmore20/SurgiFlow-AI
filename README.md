@@ -45,11 +45,16 @@ Replay a simulated day: ORs, ambulances, queues and beds, animated.
 python scripts/demo.py                                   # interactive window
 python scripts/demo.py --seed 12 --method urgency+nearest
 python scripts/demo.py --save results/demo.gif           # export for slides (~2 min)
+python scripts/demo.py --save results/demo.mp4           # or as a video (needs ffmpeg)
 ```
 
 Controls: space = play/pause, right/left = faster/slower, home = restart, drag the slider to jump in time.
 
-![demo](docs/images/demo.png)
+![SurgiFlow demo: one simulated day on the Boston network](docs/images/demo.gif)
+
+_One full day on the Boston network (seed 1) under the best rule, urgency-first + capacity-aware + transfers._
+
+<sub>Made with `python scripts/demo.py --config configs/boston.json --seed 1 --method urgency+capacity+transfer --save demo.gif`.</sub>
 
 ## Boston network
 
